@@ -1,0 +1,694 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computeSkyMovementClock,
+  computeCustomFrameIndex,
+  shaderIdToUniformMode,
+  SKY_DOME_FRAGMENT_SHADER,
+  CUSTOM_SKY_FRAGMENT_SHADER,
+  ANIMATED_SKY_PRESETS,
+} from './skyShaders.ts';
+import {
+  RIVALS_PLACE_ID,
+  haversineKm,
+  estimatePingMs,
+  normalizeAndRankDatacenters,
+  mergeServersWithDatacentersAndPublic,
+  buildRobloxJoinUri,
+  parseReservedServerFromLogText,
+} from './serverTools.ts';
+import {
+  ARENA_BASE_YAW_RAD,
+  ARENA_GLTF_SCENE_OFFSET,
+  ARENA_GLTF_URL,
+  ARENA_MAX_YAW_OFFSET_RAD,
+  ARENA_PITCH_LIMITS,
+  ARENA_STUDS_PER_TILE,
+  clampArenaCameraAngles,
+  computeStudPlanarUV,
+  generateVanillaRivalsArenaTile,
+  getDefaultArenaCameraAngles,
+} from './arenaModel.ts';
+import {
+  BOUNTY_CHARM_CREATORS,
+  RIVALS_PLACE_ID_NUM,
+  classifyRobloxPresence,
+  detectNewBcsAlerts,
+  isValidRobloxUsername,
+  normalizeRobloxHandle,
+  sortBcsCreators,
+  type BcsCreatorState,
+} from './bountyCharms.ts';
+import { INITIAL_ARENA_TEXTURES, normalizeToRivalsRaw } from './rivalsColorShift.ts';
+import { INITIAL_SOUND_SLOTS } from './wavEncoder.ts';
+import {
+  DEFAULT_BACKGROUND_SERVICE,
+  DEFAULT_CUSTOM_FFLAGS_CONFIG,
+  DEFAULT_ROBLOX_FFLAGS,
+  REMOVE_ARMS_ASSET_IDS,
+} from './clientProfile.ts';
+import { buildDeployPayload } from './deployPayload.ts';
+import {
+  addProfileToStore,
+  captureProfileData,
+  createInitialProfilesStore,
+  deleteProfileFromStore,
+  hydrateProfileData,
+  importProfileIntoStore,
+  parseImportedProfileJson,
+  readProfilesStoreFromStorage,
+  renameProfileInStore,
+  sanitizeProfileFilename,
+  serializeProfileForExport,
+  switchActiveProfileInStore,
+  writeProfilesStoreToStorage,
+  type StorageLike,
+} from './profiles.ts';
+import {
+  isBlockedHostname,
+  isPrivateOrReservedIp,
+  normalizeExternalFetchUrl,
+  parseAssetSourceInput,
+  sanitizeImportedName,
+} from './externalAsset.ts';
+
+test('computeSkyMovementClock runs strictly forward and scales by animationSpeed', () => {
+  assert.equal(computeSkyMovementClock(1.2, false, 1.45, 2.0), 0);
+  const t1 = computeSkyMovementClock(0.3625, true, 1.45, 1.0);
+  assert.ok(Math.abs(t1 - 0.25) < 1e-6);
+
+  // Double speed reaches 0.50 in the exact same elapsed time
+  const t2 = computeSkyMovementClock(0.3625, true, 1.45, 2.0);
+  assert.ok(Math.abs(t2 - 0.5) < 1e-6);
+
+  // Monotonically wraps forward (no reverse / sawtooth triangle)
+  const a = computeSkyMovementClock(0.8, true, 1.45, 1.0);
+  const b = computeSkyMovementClock(1.1, true, 1.45, 1.0);
+  assert.ok(b > a, 'forward clock should increase within period');
+});
+
+test('computeCustomFrameIndex maps animation loop smoothly without reversing', () => {
+  assert.equal(computeCustomFrameIndex(1.0, 24, 1, true, 1.0), 0);
+  assert.equal(computeCustomFrameIndex(1.0, 24, 10, false, 1.0), 0);
+
+  const seen: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    seen.push(computeCustomFrameIndex(i * 0.15, 8, 10, true, 1.0));
+  }
+  assert.ok(seen[seen.length - 1] > seen[0]);
+});
+
+test('Sky shader GLSL matches HLSL horizon tint and brightness pipeline', () => {
+  assert.equal(shaderIdToUniformMode('aurora'), 1);
+  assert.equal(shaderIdToUniformMode('crimson'), 5);
+  assert.equal(shaderIdToUniformMode('daylight'), 6);
+  assert.equal(shaderIdToUniformMode('none'), 0);
+  assert.ok(SKY_DOME_FRAGMENT_SHADER.includes('renderDaylight'));
+  assert.ok(SKY_DOME_FRAGMENT_SHADER.includes('uHorizonTint'));
+  assert.ok(SKY_DOME_FRAGMENT_SHADER.includes('uBrightness'));
+  assert.ok(CUSTOM_SKY_FRAGMENT_SHADER.includes('uHorizonTint'));
+  assert.ok(CUSTOM_SKY_FRAGMENT_SHADER.includes('uBrightness'));
+});
+
+test('haversineKm and estimatePingMs rank Poland -> Warsaw below Poland -> US', () => {
+  const warsawDist = haversineKm(52.23, 21.01, 52.2297, 21.0122);
+  const frankfurtDist = haversineKm(52.23, 21.01, 50.1109, 8.6821);
+  const ashburnDist = haversineKm(52.23, 21.01, 39.0438, -77.4874);
+
+  assert.ok(warsawDist < 5);
+  assert.ok(frankfurtDist > 800 && frankfurtDist < 1000);
+  assert.ok(ashburnDist > 6000);
+
+  assert.ok(estimatePingMs(warsawDist) < estimatePingMs(frankfurtDist));
+  assert.ok(estimatePingMs(frankfurtDist) < estimatePingMs(ashburnDist));
+});
+
+test('normalizeAndRankDatacenters deduplicates city IDs and ranks closest first', () => {
+  const userGeo = { city: 'Warsaw', country: 'PL', lat: 52.2297, lon: 21.0122 };
+  const ranked = normalizeAndRankDatacenters(
+    [
+      {
+        dataCenterIds: [401],
+        location: { city: 'Ashburn', country: 'US', latLong: ['39.0438', '-77.4874'] },
+      },
+      {
+        dataCenterIds: [501],
+        location: { city: 'Warsaw', country: 'PL', latLong: ['52.2300', '21.0120'] },
+      },
+      {
+        dataCenterIds: [502],
+        location: { city: 'Warsaw', country: 'PL', latLong: ['52.2300', '21.0120'] },
+      },
+      {
+        dataCenterIds: [301],
+        location: { city: 'Frankfurt', country: 'DE', latLong: ['50.1109', '8.6821'] },
+      },
+    ],
+    userGeo,
+  );
+
+  assert.equal(ranked.length, 3);
+  assert.equal(ranked[0].city, 'Warsaw');
+  assert.deepEqual(ranked[0].dataCenterIds, [501, 502]);
+  assert.equal(ranked[1].city, 'Frankfurt');
+  assert.equal(ranked[2].city, 'Ashburn');
+});
+
+test('mergeServersWithDatacentersAndPublic attaches player count and sorts best ping', () => {
+  const userGeo = { city: 'Warsaw', country: 'PL', lat: 52.2297, lon: 21.0122 };
+  const dcs = normalizeAndRankDatacenters(
+    [
+      {
+        dataCenterIds: [501],
+        location: { city: 'Warsaw', country: 'PL', latLong: ['52.23', '21.01'] },
+      },
+      {
+        dataCenterIds: [301],
+        location: { city: 'Frankfurt', country: 'DE', latLong: ['50.11', '8.68'] },
+      },
+    ],
+    userGeo,
+  );
+
+  const merged = mergeServersWithDatacentersAndPublic(
+    [
+      { server_id: 'de-server-1111', datacenter_id: 301, city: 'Frankfurt', country: 'DE' },
+      { server_id: 'pl-server-2222', datacenter_id: 501, city: 'Warsaw', country: 'PL' },
+    ],
+    [
+      { id: 'pl-server-2222', playing: 7, maxPlayers: 12, fps: 59.9, ping: 14 },
+    ],
+    dcs,
+    userGeo,
+  );
+
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].serverId, 'pl-server-2222');
+  assert.equal(merged[0].playing, 7);
+  assert.equal(merged[0].livePingMs, 14);
+});
+
+test('buildRobloxJoinUri locks strictly to RIVALS 17625359962 and rejects invalid tokens', () => {
+  const uri = buildRobloxJoinUri({ placeId: RIVALS_PLACE_ID, jobId: 'abc-12345678' });
+  assert.equal(
+    uri,
+    'roblox://experiences/start?placeId=17625359962&gameInstanceId=abc-12345678',
+  );
+
+  const reservedUri = buildRobloxJoinUri({ accessCode: 'my_reserved-code_99' });
+  assert.equal(
+    reservedUri,
+    'roblox://experiences/start?placeId=17625359962&accessCode=my_reserved-code_99',
+  );
+
+  assert.throws(() => buildRobloxJoinUri({ jobId: 'bad token!' }));
+  assert.throws(() => buildRobloxJoinUri({ accessCode: '../../evil' }));
+});
+
+test('mergeServersWithDatacentersAndPublic keeps unmatched Roblox public servers when unfiltered', () => {
+  const merged = mergeServersWithDatacentersAndPublic(
+    [],
+    [
+      { id: 'pub-server-aaa11111', playing: 5, maxPlayers: 12, fps: 60, ping: 28 },
+    ],
+    [],
+    null,
+    { includeUnmatchedPublic: true },
+  );
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].serverId, 'pub-server-aaa11111');
+  assert.equal(merged[0].city, 'Roblox Matchmaking');
+  assert.equal(merged[0].livePingMs, 28);
+});
+
+test('parseReservedServerFromLogText extracts RIVALS reserved accessCode, jobId, and tracks public/idle transitions', () => {
+  const sampleLog = [
+    "2026-12-01T01:00:00Z [FLog::Output] ! Joining game 'a1b2c3d4-1111-2222-3333-444455556666' place 17625359962 at 128.116.1.2",
+    "2026-12-01T01:02:10Z [FLog::Output] doTeleport: joinScriptUrl=https://assetgame.roblox.com/Game/PlaceLauncher.ashx?request=RequestPrivateGame&placeId=17625359962&accessCode=rivals_secret_code_777&JoinTypeId=5",
+  ].join('\n');
+
+  const res = parseReservedServerFromLogText(sampleLog);
+  assert.equal(res.found, true);
+  assert.equal(res.isReserved, true);
+  assert.equal(res.sessionState, 'reserved');
+  assert.equal(res.placeId, '17625359962');
+  assert.equal(res.accessCode, 'rivals_secret_code_777');
+  assert.equal(res.jobId, 'a1b2c3d4-1111-2222-3333-444455556666');
+
+  const publicOnlyLog =
+    "2026-12-01T01:00:00Z [FLog::Output] ! Joining game 'b1b2c3d4-1111-2222-3333-444455556666' place 17625359962 at 128.116.1.2";
+  const pubRes = parseReservedServerFromLogText(publicOnlyLog);
+  assert.equal(pubRes.sessionState, 'public');
+  assert.equal(pubRes.isReserved, false);
+
+  const disconnectedReserved = sampleLog + '\n2026-12-01T01:10:00Z [FLog::Network] Client:Disconnect';
+  const idleRes = parseReservedServerFromLogText(disconnectedReserved);
+  assert.equal(idleRes.sessionState, 'idle');
+  assert.equal(idleRes.lastReservedAccessCode, 'rivals_secret_code_777');
+});
+
+test('captureProfileData & hydrateProfileData round-trip custom textures, sounds, skybox, and keep NONE first', () => {
+  const customPixels = new Uint8ClampedArray([255, 255, 255, 200, 255, 255, 255, 0]);
+  const customSamples = new Float32Array([0.1, -0.45, 0.85, -0.25]);
+
+  const data = captureProfileData({
+    skybox: { ...ANIMATED_SKY_PRESETS[1], animationSpeed: 1.75 },
+    activeTextureId: 'custom-tex-1',
+    textures: [
+      ...INITIAL_ARENA_TEXTURES,
+      {
+        id: 'custom-tex-1',
+        name: 'Sharp Pixel Grid',
+        description: 'Custom 2x1',
+        enabled: true,
+        sourceType: 'uploaded',
+        width: 2,
+        height: 1,
+        rawPixels: customPixels,
+        filterMode: 'linear',
+        targetAssetIds: ['123'],
+      },
+    ],
+    sounds: INITIAL_SOUND_SLOTS.map((s) =>
+      s.id === 'hitmarker'
+        ? { ...s, enabled: true, presetId: 'osu-hitsound', customName: 'Crisp Hit', customSamples }
+        : s,
+    ),
+    customSoundPresets: [{ id: 'snd-1', name: 'Crisp Hit', samples: customSamples, sampleRate: 44100 }],
+    fflags: { ...DEFAULT_ROBLOX_FFLAGS, DFIntTaskSchedulerTargetFps: 360 },
+    customFflags: { ...DEFAULT_CUSTOM_FFLAGS_CONFIG, enabled: true, warningAccepted: true, flags: { FFlagTest: 'True' } },
+    backgroundService: { ...DEFAULT_BACKGROUND_SERVICE, launchAtStartup: true },
+    fov: 105,
+  });
+
+  const hydrated = hydrateProfileData(data, INITIAL_ARENA_TEXTURES);
+  assert.equal(hydrated.textures[0].id, 'none');
+  assert.equal(hydrated.activeTextureId, 'custom-tex-1');
+  const uploaded = hydrated.textures.find((t) => t.id === 'custom-tex-1');
+  assert.ok(uploaded);
+  assert.deepEqual(Array.from(uploaded.rawPixels), Array.from(customPixels));
+  assert.equal(hydrated.skybox.shaderId, 'daylight');
+  assert.equal(hydrated.skybox.animationSpeed, 1.75);
+  assert.equal(hydrated.fov, 105);
+  assert.equal(hydrated.fflags.DFIntTaskSchedulerTargetFps, 360);
+  assert.equal(hydrated.customSoundPresets.length, 1);
+  assert.ok(Math.abs(hydrated.customSoundPresets[0].samples[2] - 0.85) < 1e-5);
+});
+
+test('Profile store add, switch, rename, delete, export/import, and auto-save storage', () => {
+  let store = createInitialProfilesStore('2026-12-01T00:00:00Z');
+  assert.equal(store.profiles.length, 1);
+
+  const compData = captureProfileData({
+    skybox: ANIMATED_SKY_PRESETS[2],
+    activeTextureId: 'none',
+    textures: INITIAL_ARENA_TEXTURES,
+    sounds: INITIAL_SOUND_SLOTS,
+    customSoundPresets: [],
+    fflags: DEFAULT_ROBLOX_FFLAGS,
+    customFflags: DEFAULT_CUSTOM_FFLAGS_CONFIG,
+    backgroundService: DEFAULT_BACKGROUND_SERVICE,
+    fov: 100,
+  });
+
+  const added = addProfileToStore(store, 'Comp Setup', compData, '2026-12-01T01:00:00Z');
+  store = added.store;
+  assert.equal(store.profiles.length, 2);
+  assert.equal(store.activeProfileId, added.profile.id);
+
+  // Switch back to Default while preserving updated FOV on Comp Setup
+  const switched = switchActiveProfileInStore(
+    store,
+    { ...compData, fov: 112 },
+    'default',
+    '2026-12-01T01:05:00Z',
+  );
+  store = switched.store;
+  assert.equal(store.activeProfileId, 'default');
+  assert.equal(store.profiles.find((p) => p.id === added.profile.id)?.data.fov, 112);
+
+  // Rename & Export -> Import
+  store = renameProfileInStore(store, added.profile.id, 'Tournament Mode');
+  const renamed = store.profiles.find((p) => p.id === added.profile.id)!;
+  assert.equal(renamed.name, 'Tournament Mode');
+  assert.equal(sanitizeProfileFilename(renamed.name), 'tournament-mode.flint.json');
+
+  const exportedJson = serializeProfileForExport(renamed);
+  const imported = importProfileIntoStore(store, exportedJson);
+  store = imported.store;
+  assert.equal(store.profiles.length, 3);
+  assert.equal(imported.profile.name, 'Tournament Mode (2)');
+  assert.equal(imported.profile.data.fov, 112);
+
+  // Invalid JSON throws descriptive validation error
+  assert.throws(() => parseImportedProfileJson('{broken json'));
+  assert.throws(() => parseImportedProfileJson(JSON.stringify({ hello: 'world' })));
+
+  // Deleting down to 1 profile works, cannot delete final remaining profile
+  store = deleteProfileFromStore(store, imported.profile.id);
+  store = deleteProfileFromStore(store, added.profile.id);
+  assert.equal(store.profiles.length, 1);
+  store = deleteProfileFromStore(store, 'default');
+  assert.equal(store.profiles.length, 1);
+
+  // Simulated localStorage persistence round-trip
+  const mem = new Map<string, string>();
+  const mockStorage: StorageLike = {
+    getItem: (k) => mem.get(k) ?? null,
+    setItem: (k, v) => {
+      mem.set(k, v);
+    },
+  };
+  const writeRes = writeProfilesStoreToStorage(store, mockStorage);
+  assert.equal(writeRes.ok, true);
+  const reloaded = readProfilesStoreFromStorage(mockStorage);
+  assert.ok(reloaded);
+  assert.equal(reloaded.activeProfileId, 'default');
+});
+
+test('clampArenaCameraAngles and computeStudPlanarUV handle glTF arena camera and 5-stud tiling', () => {
+  const texDefault = getDefaultArenaCameraAngles('texture');
+  assert.equal(texDefault.yawOffset, 0);
+  assert.equal(texDefault.pitch, ARENA_PITCH_LIMITS.texture.defaultPitch);
+  assert.ok(ARENA_BASE_YAW_RAD > 0 && ARENA_MAX_YAW_OFFSET_RAD < Math.PI / 4);
+
+  const extremeRight = clampArenaCameraAngles(Math.PI, 2.0, 'texture');
+  assert.equal(extremeRight.yawOffset, ARENA_MAX_YAW_OFFSET_RAD);
+  assert.equal(extremeRight.pitch, ARENA_PITCH_LIMITS.texture.max);
+
+  const extremeLeft = clampArenaCameraAngles(-Math.PI, -2.0, 'skybox');
+  assert.equal(extremeLeft.yawOffset, -ARENA_MAX_YAW_OFFSET_RAD);
+  assert.equal(extremeLeft.pitch, ARENA_PITCH_LIMITS.skybox.min);
+
+  const nanSafe = clampArenaCameraAngles(Number.NaN, Number.NaN, 'skybox');
+  assert.equal(nanSafe.yawOffset, 0);
+  assert.equal(nanSafe.pitch, ARENA_PITCH_LIMITS.skybox.defaultPitch);
+
+  assert.equal(ARENA_GLTF_URL, '/assets/rivals_arena.gltf');
+  assert.equal(ARENA_STUDS_PER_TILE, 5);
+  assert.deepEqual(ARENA_GLTF_SCENE_OFFSET, [21.3385296, -5.0, -5.0]);
+
+  // 20x5x20 Gazebo roof -> -0.5..+0.5 maps to 4x4 stud tiles (-2..+2)
+  const [ru0, rv0] = computeStudPlanarUV(-0.5, 0.5, -0.5, 0, 1, 0, 20, 5, 20);
+  const [ru1, rv1] = computeStudPlanarUV(0.5, 0.5, 0.5, 0, 1, 0, 20, 5, 20);
+  assert.equal(ru1 - ru0, 4);
+  assert.equal(rv1 - rv0, 4);
+
+  // 90x30x5 perimeter wall front face -> 18 tiles wide x 6 tiles high
+  const [wu0, wv0] = computeStudPlanarUV(-0.5, -0.5, 0.5, 0, 0, 1, 90, 30, 5);
+  const [wu1, wv1] = computeStudPlanarUV(0.5, 0.5, 0.5, 0, 0, 1, 90, 30, 5);
+  assert.equal(wu1 - wu0, 18);
+  assert.equal(wv1 - wv0, 6);
+
+  // 15x15 wedge slope face -> clean non-stretched diagonal tile span
+  const [su0, sv0] = computeStudPlanarUV(-0.5, 0.5, -0.5, 0, 0.707, 0.707, 20, 15, 15);
+  const [su1, sv1] = computeStudPlanarUV(0.5, -0.5, 0.5, 0, 0.707, 0.707, 20, 15, 15);
+  assert.equal(su1 - su0, 4);
+  assert.ok(Math.abs(sv1 - sv0 - Math.hypot(15, 15) / 5) < 1e-5);
+
+  const tile = generateVanillaRivalsArenaTile(64);
+  assert.equal(tile.length, 64 * 64 * 4);
+  assert.equal(tile[3], 255);
+});
+
+test('BOUNTY_CHARM_CREATORS includes all 38 creators with unique valid handles', () => {
+  assert.equal(BOUNTY_CHARM_CREATORS.length, 38);
+  const handles = new Set<string>();
+  for (const entry of BOUNTY_CHARM_CREATORS) {
+    assert.ok(entry.charmName.length > 0);
+    assert.ok(isValidRobloxUsername(entry.username), `Invalid handle ${entry.username}`);
+    handles.add(entry.username.toLowerCase());
+  }
+  assert.equal(handles.size, 38);
+  for (const required of ['8sty', 'RealApplino', 'a2rix', 'TanqR', 'Nosniy', 'its_WE1RD']) {
+    assert.ok(handles.has(required.toLowerCase()), `Missing creator ${required}`);
+  }
+  assert.equal(normalizeRobloxHandle('  @@TanqR '), 'TanqR');
+  assert.equal(isValidRobloxUsername('bad handle!'), false);
+});
+
+test('classifyRobloxPresence separates In Game (RIVALS), In other game, Online, and Offline accurately', () => {
+  const inRivalsPublic = classifyRobloxPresence({
+    userPresenceType: 2,
+    placeId: RIVALS_PLACE_ID_NUM,
+    gameId: 'server-job-abc',
+  });
+  assert.equal(inRivalsPublic.status, 'in_rivals');
+  assert.equal(inRivalsPublic.statusLabel, 'In Game (RIVALS)');
+  assert.equal(inRivalsPublic.jobId, 'server-job-abc');
+  assert.equal(inRivalsPublic.joinable, true);
+
+  const inRivalsPrivateJoins = classifyRobloxPresence({
+    userPresenceType: 2,
+    placeId: RIVALS_PLACE_ID_NUM,
+    gameId: null,
+  });
+  assert.equal(inRivalsPrivateJoins.status, 'in_rivals');
+  assert.equal(inRivalsPrivateJoins.statusLabel, 'In Game (RIVALS)');
+  assert.equal(inRivalsPrivateJoins.joinable, false);
+
+  const inOther = classifyRobloxPresence({
+    userPresenceType: 2,
+    placeId: 286090429,
+    lastLocation: 'Arsenal',
+  });
+  assert.equal(inOther.status, 'in_other_game');
+  assert.equal(inOther.statusLabel, 'In other game');
+  assert.equal(inOther.joinable, false);
+
+  const online = classifyRobloxPresence({ userPresenceType: 1 });
+  assert.equal(online.status, 'online');
+  assert.equal(online.statusLabel, 'Online');
+
+  const studio = classifyRobloxPresence({ userPresenceType: 3 });
+  assert.equal(studio.status, 'online');
+  assert.equal(studio.statusLabel, 'Online (Studio)');
+
+  assert.equal(classifyRobloxPresence({ userPresenceType: 0 }).status, 'offline');
+  assert.equal(classifyRobloxPresence(null).statusLabel, 'Offline');
+});
+
+test('sortBcsCreators and detectNewBcsAlerts prioritize RIVALS and suppress muted alerts', () => {
+  const baseCreator = (overrides: Partial<BcsCreatorState>): BcsCreatorState => ({
+    charmName: 'Test',
+    username: 'TestUser',
+    role: 'Content Creator',
+    userId: 1,
+    displayName: 'TestUser',
+    avatarUrl: null,
+    status: 'offline',
+    statusLabel: 'Offline',
+    gameName: null,
+    placeId: null,
+    jobId: null,
+    joinable: false,
+    lastUpdatedAt: '2026-12-02T00:00:00Z',
+    ...overrides,
+  });
+
+  const sorted = sortBcsCreators([
+    baseCreator({ charmName: 'Off', username: 'OffUser', status: 'offline', statusLabel: 'Offline' }),
+    baseCreator({ charmName: 'Other', username: 'OtherUser', status: 'in_other_game', statusLabel: 'In other game' }),
+    baseCreator({ charmName: 'PrivRivals', username: 'PrivUser', status: 'in_rivals', statusLabel: 'In Game (RIVALS)', joinable: false }),
+    baseCreator({ charmName: 'OpenRivals', username: 'OpenUser', status: 'in_rivals', statusLabel: 'In Game (RIVALS)', jobId: 'job-1', joinable: true }),
+    baseCreator({ charmName: 'Web', username: 'WebUser', status: 'online', statusLabel: 'Online' }),
+  ]);
+
+  assert.deepEqual(
+    sorted.map((c) => c.username),
+    ['OpenUser', 'PrivUser', 'OtherUser', 'WebUser', 'OffUser'],
+  );
+
+  const alerts = detectNewBcsAlerts(
+    { openuser: 'online', privuser: 'in_rivals', muteduser: 'offline' },
+    [
+      ...sorted,
+      baseCreator({ charmName: 'Muted', username: 'MutedUser', status: 'in_rivals', statusLabel: 'In Game (RIVALS)', jobId: 'job-2', joinable: true }),
+    ],
+    new Set(['muteduser']),
+    '2026-12-02T00:05:00Z',
+  );
+
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].username, 'OpenUser');
+  assert.equal(alerts[0].jobId, 'job-1');
+});
+
+test('INITIAL_ARENA_TEXTURES keeps NONE first and includes Roblox Grid, Blurry Default, Thin Grid, Scribble', () => {
+  assert.equal(INITIAL_ARENA_TEXTURES[0]?.id, 'none');
+  assert.equal(INITIAL_ARENA_TEXTURES[0]?.name, 'NONE');
+
+  const expected: Array<{ id: string; name: string; imageUrl: string }> = [
+    { id: 'roblox-grid', name: 'Roblox Grid', imageUrl: '/assets/aistudio/textt_b9851193.png' },
+    { id: 'blurry-default', name: 'Blurry Default', imageUrl: '/assets/aistudio/blurry_f336e3ae.png' },
+    { id: 'thin-grid', name: 'Thin Grid', imageUrl: '/assets/aistudio/thinG_71c4bcb8.png' },
+    { id: 'scribble', name: 'Scribble', imageUrl: '/assets/aistudio/scribble_2d1a881b.png' },
+  ];
+
+  for (const spec of expected) {
+    const tex = INITIAL_ARENA_TEXTURES.find((t) => t.id === spec.id);
+    assert.ok(tex, `Expected built-in texture ${spec.id}`);
+    assert.equal(tex.name, spec.name);
+    assert.equal(tex.sourceType, 'builtin-image');
+    assert.equal(tex.imageUrl, spec.imageUrl);
+    assert.equal(tex.rawPixels.length, tex.width * tex.height * 4);
+  }
+});
+
+test('normalizeToRivalsRaw converts opaque black-on-white and mixed Scribble-style textures accurately', () => {
+  // Opaque black ink on white paper
+  const blackOnWhite = new Uint8ClampedArray([
+    255, 255, 255, 255, // white background
+    255, 255, 255, 255, // white background
+    0, 0, 0, 255,       // black stroke
+    128, 128, 128, 255, // gray stroke
+  ]);
+  const resOpaque = normalizeToRivalsRaw(blackOnWhite);
+  assert.equal(resOpaque[3], 0);
+  assert.equal(resOpaque[7], 0);
+  assert.equal(resOpaque[8], 255);
+  assert.equal(resOpaque[11], 255);
+  assert.ok(resOpaque[15] > 110 && resOpaque[15] < 140);
+
+  // Mixed transparent + opaque white fill + opaque black strokes (like scribble_2d1a881b.png)
+  const mixedScribble = new Uint8ClampedArray([
+    0, 0, 0, 0,         // transparent background
+    255, 255, 255, 255, // opaque white region
+    255, 255, 255, 255, // opaque white region
+    0, 0, 0, 255,       // opaque black scribble ink
+    0, 0, 0, 255,       // opaque black scribble ink
+  ]);
+  const resScribble = normalizeToRivalsRaw(mixedScribble);
+  assert.equal(resScribble[3], 0);
+  assert.equal(resScribble[7], 0);
+  assert.equal(resScribble[11], 0);
+  assert.equal(resScribble[15], 255);
+  assert.equal(resScribble[19], 255);
+
+  // Pure white pattern on transparent background stays intact
+  const whiteOnTransparent = new Uint8ClampedArray([
+    0, 0, 0, 0,
+    255, 255, 255, 255,
+    255, 255, 255, 180,
+  ]);
+  const resClean = normalizeToRivalsRaw(whiteOnTransparent);
+  assert.equal(resClean[3], 0);
+  assert.equal(resClean[7], 255);
+  assert.equal(resClean[11], 180);
+});
+
+test('buildDeployPayload builds complete auto-apply payload, respects NONE states, and strips arms when toggled', () => {
+  const nonePayload = buildDeployPayload({
+    skybox: ANIMATED_SKY_PRESETS[0],
+    activeTexture: INITIAL_ARENA_TEXTURES[0],
+    sounds: INITIAL_SOUND_SLOTS,
+    fflags: DEFAULT_ROBLOX_FFLAGS,
+    customFflags: DEFAULT_CUSTOM_FFLAGS_CONFIG,
+    backgroundService: DEFAULT_BACKGROUND_SERVICE,
+    removeArms: false,
+  });
+  assert.equal(nonePayload.arenaTextureBase64, '');
+  assert.equal(nonePayload.skyboxFramesBase64.length, 0);
+  assert.equal(nonePayload.soundsBase64.length, 0);
+  assert.equal(nonePayload.manifest.rules.length, 0);
+  assert.equal(nonePayload.clearCache, true);
+  assert.equal(nonePayload.patchPlatformContent, true);
+
+  assert.deepEqual(REMOVE_ARMS_ASSET_IDS, ['12307734932', '12307583853']);
+
+  const armsCaptured = captureProfileData({
+    skybox: ANIMATED_SKY_PRESETS[0],
+    activeTextureId: 'none',
+    textures: INITIAL_ARENA_TEXTURES,
+    sounds: INITIAL_SOUND_SLOTS,
+    customSoundPresets: [],
+    fflags: DEFAULT_ROBLOX_FFLAGS,
+    customFflags: DEFAULT_CUSTOM_FFLAGS_CONFIG,
+    backgroundService: DEFAULT_BACKGROUND_SERVICE,
+    removeArms: true,
+    fov: 90,
+  });
+  const armsHydrated = hydrateProfileData(armsCaptured, INITIAL_ARENA_TEXTURES);
+  assert.equal(armsHydrated.removeArms, true);
+
+  const armsPayload = buildDeployPayload({
+    skybox: ANIMATED_SKY_PRESETS[0],
+    activeTexture: INITIAL_ARENA_TEXTURES[0],
+    sounds: INITIAL_SOUND_SLOTS,
+    fflags: DEFAULT_ROBLOX_FFLAGS,
+    customFflags: DEFAULT_CUSTOM_FFLAGS_CONFIG,
+    backgroundService: DEFAULT_BACKGROUND_SERVICE,
+    removeArms: true,
+  });
+  const armsRule = armsPayload.manifest.rules.find((r) => r.category === 'arms');
+  assert.ok(armsRule);
+  assert.equal(armsRule.name, 'Remove First-Person Arms');
+  assert.equal(armsRule.mode, 'strip_mesh');
+  assert.deepEqual(armsRule.replace_ids, ['12307734932', '12307583853']);
+  assert.deepEqual(armsRule.local_files, []);
+  assert.equal(armsRule.enabled, true);
+});
+
+test('parseAssetSourceInput, GitHub raw conversion, and SSRF validators enforce safe asset imports', () => {
+  assert.deepEqual(parseAssetSourceInput('rbxassetid://7658055825'), {
+    kind: 'roblox',
+    id: '7658055825',
+  });
+  assert.deepEqual(parseAssetSourceInput('  12307734932  '), {
+    kind: 'roblox',
+    id: '12307734932',
+  });
+  assert.deepEqual(
+    parseAssetSourceInput('https://www.roblox.com/library/1837879082/Osu-Hitsound'),
+    { kind: 'roblox', id: '1837879082' },
+  );
+  assert.deepEqual(
+    parseAssetSourceInput('https://create.roblox.com/store/asset/99887766/Custom-SFX'),
+    { kind: 'roblox', id: '99887766' },
+  );
+
+  const ghRaw = normalizeExternalFetchUrl(
+    'https://github.com/user/rivals-pack/blob/main/audio/hitsound.wav',
+  );
+  assert.equal(
+    ghRaw,
+    'https://raw.githubusercontent.com/user/rivals-pack/main/audio/hitsound.wav',
+  );
+  assert.deepEqual(
+    parseAssetSourceInput('https://github.com/user/rivals-pack/blob/main/textures/grid.png'),
+    {
+      kind: 'url',
+      url: 'https://raw.githubusercontent.com/user/rivals-pack/main/textures/grid.png',
+    },
+  );
+
+  // Security rejections: non-HTTP schemes, embedded credentials, localhost, internal & mapped IPs
+  assert.equal(parseAssetSourceInput('').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('file:///C:/Windows/win.ini').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('https://user:pass@example.com/a.png').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('http://localhost:3000/test.wav').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('http://127.0.0.1/test.wav').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('http://169.254.169.254/latest/meta-data').kind, 'invalid');
+  assert.equal(parseAssetSourceInput('http://192.168.1.50/test.png').kind, 'invalid');
+
+  assert.equal(isBlockedHostname('metadata.google.internal'), true);
+  assert.equal(isBlockedHostname('service.local'), true);
+  assert.equal(isBlockedHostname('raw.githubusercontent.com'), false);
+
+  assert.equal(isPrivateOrReservedIp('127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('10.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('100.64.0.5'), true);
+  assert.equal(isPrivateOrReservedIp('::1'), true);
+  assert.equal(isPrivateOrReservedIp('::ffff:127.0.0.1'), true);
+  assert.equal(isPrivateOrReservedIp('::ffff:192.168.1.1'), true);
+  assert.equal(isPrivateOrReservedIp('fe80::1'), true);
+  assert.equal(isPrivateOrReservedIp('fc00::1'), true);
+  assert.equal(isPrivateOrReservedIp('1.1.1.1'), false);
+  assert.equal(isPrivateOrReservedIp('140.82.112.4'), false);
+  assert.equal(isPrivateOrReservedIp('2606:4700:4700::1111'), false);
+
+  assert.equal(sanitizeImportedName('/path/to/my-grid.png', 'Fallback'), 'my-grid');
+});
+
+
+
