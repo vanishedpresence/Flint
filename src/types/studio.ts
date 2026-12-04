@@ -44,6 +44,7 @@ export interface ArenaTextureItem {
   /** width * height * 4 raw RGBA pixels (transparent background + white details) */
   rawPixels: Uint8ClampedArray;
   filterMode: 'nearest' | 'linear';
+  studsPerTile?: number;
   targetAssetIds: string[];
 }
 

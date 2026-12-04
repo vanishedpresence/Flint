@@ -1057,6 +1057,13 @@ export default function App() {
             <h1 className="text-[15px] font-semibold tracking-tight text-white">
               Flint
             </h1>
+            <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
+            <img
+              src="/assets/aistudio/rivals_7d8afe38.png"
+              alt="RIVALS mark"
+              data-testid="rivals-header-logo"
+              className="h-5 w-auto object-contain select-none pointer-events-none"
+            />
           </div>
           {robloxVersion && (
             <>

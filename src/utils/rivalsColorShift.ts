@@ -309,6 +309,7 @@ export const INITIAL_ARENA_TEXTURES: ArenaTextureItem[] = [
     height: TEXTURE_SIZE,
     rawPixels: generateRobloxGridFallback64(),
     filterMode: 'linear',
+    studsPerTile: 10,
     targetAssetIds: [...DEFAULT_ARENA_ASSET_IDS],
   },
   {
@@ -348,6 +349,7 @@ export const INITIAL_ARENA_TEXTURES: ArenaTextureItem[] = [
     height: TEXTURE_SIZE,
     rawPixels: generateScribbleFallback64(),
     filterMode: 'linear',
+    studsPerTile: 10,
     targetAssetIds: [...DEFAULT_ARENA_ASSET_IDS],
   },
   {

@@ -25,6 +25,7 @@ import {
   ARENA_PITCH_LIMITS,
   ARENA_STUDS_PER_TILE,
   clampArenaCameraAngles,
+  computeArenaPartUvOffset,
   computeStudPlanarUV,
   generateVanillaRivalsArenaTile,
   getDefaultArenaCameraAngles,
@@ -413,11 +414,36 @@ test('clampArenaCameraAngles and computeStudPlanarUV handle glTF arena camera an
   assert.equal(wu1 - wu0, 18);
   assert.equal(wv1 - wv0, 6);
 
-  // 15x15 wedge slope face -> clean non-stretched diagonal tile span
+  // 15x15 wedge slope face -> clean non-stretched diagonal tile span for both slope orientations
   const [su0, sv0] = computeStudPlanarUV(-0.5, 0.5, -0.5, 0, 0.707, 0.707, 20, 15, 15);
   const [su1, sv1] = computeStudPlanarUV(0.5, -0.5, 0.5, 0, 0.707, 0.707, 20, 15, 15);
   assert.equal(su1 - su0, 4);
   assert.ok(Math.abs(sv1 - sv0 - Math.hypot(15, 15) / 5) < 1e-5);
+
+  // Actual glTF mesh:1 slope normal (0, 0.709, -0.709) with vertices (-0.5, -0.5) .. (+0.5, +0.5)
+  const [gsu0, gsv0] = computeStudPlanarUV(-0.5, -0.5, -0.5, 0, 0.709, -0.709, 20, 15, 15);
+  const [gsu1, gsv1] = computeStudPlanarUV(0.5, 0.5, 0.5, 0, 0.709, -0.709, 20, 15, 15);
+  assert.equal(gsu1 - gsu0, 4);
+  assert.ok(Math.abs(gsv1 - gsv0 - Math.hypot(15, 15) / 5) < 1e-5);
+
+  // Outer wall (Node 2) & Gazebo pillar/roof (Node 24..28) align cleanly to floor Y=0 & tile edges
+  const wallOff = computeArenaPartUvOffset({ x: 47.5, y: 2.5, z: 0 }, { x: 140, y: 30, z: 5 }, undefined, { x: 0, y: 0, z: 0 });
+  assert.deepEqual(wallOff, [70, 15, 2.5]);
+  const gazeboPillarOff = computeArenaPartUvOffset({ x: -7.5, y: -2.5, z: -7.5 }, { x: 5, y: 15, z: 5 }, 'Model', { x: 0, y: 0, z: 0 });
+  assert.deepEqual(gazeboPillarOff, [2.5, 10, 2.5]);
+  const gazeboRoofOff = computeArenaPartUvOffset({ x: 0, y: 7.5, z: 0 }, { x: 20, y: 5, z: 20 }, 'Model', { x: 0, y: 0, z: 0 });
+  assert.deepEqual(gazeboRoofOff, [10, 20, 10]);
+
+  // Slit wall sub-parts share parent-relative X & floor-anchored Y
+  const slitLegOff = computeArenaPartUvOffset({ x: -7.5, y: 1.5, z: 0 }, { x: 5, y: 12, z: 5 }, 'Model', { x: 15, y: -5, z: 25.5 });
+  assert.deepEqual(slitLegOff, [2.5, 9, 2.5]);
+  const slitLintelOff = computeArenaPartUvOffset({ x: 0, y: 5, z: 0 }, { x: 10, y: 5, z: 5 }, 'Model', { x: 15, y: -5, z: 25.5 });
+  assert.deepEqual(slitLintelOff, [10, 12.5, 2.5]);
+
+  // Multi-quadrant sheets use 10 studsPerTile while 1x1 presets stay at default 5
+  assert.equal(INITIAL_ARENA_TEXTURES.find((t) => t.id === 'roblox-grid')?.studsPerTile, 10);
+  assert.equal(INITIAL_ARENA_TEXTURES.find((t) => t.id === 'scribble')?.studsPerTile, 10);
+  assert.equal(INITIAL_ARENA_TEXTURES.find((t) => t.id === 'inverted')?.studsPerTile, undefined);
 
   const tile = generateVanillaRivalsArenaTile(64);
   assert.equal(tile.length, 64 * 64 * 4);

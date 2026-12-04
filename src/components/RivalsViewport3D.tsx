@@ -11,6 +11,7 @@ import {
   ARENA_PITCH_LIMITS,
   ARENA_STUDS_PER_TILE,
   clampArenaCameraAngles,
+  computeArenaPartUvOffset,
   computeStudPlanarUV,
   generateVanillaRivalsArenaTile,
   getArenaSkyAmbientMultiplier,
@@ -167,7 +168,7 @@ export function RivalsViewport3D({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.84;
+    renderer.toneMappingExposure = 0.80;
     renderer.setPixelRatio(pixelRatio);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -195,10 +196,10 @@ export function RivalsViewport3D({
     cameraRef.current = camera;
 
     // Arena outdoor courtyard lighting scaled to full glTF stud dimensions (100x140 studs)
-    const hemiLight = new THREE.HemisphereLight(0xe4ecff, 0x3b4256, 0.36);
+    const hemiLight = new THREE.HemisphereLight(0xe4ecff, 0x3b4256, 0.30);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.94);
+    const keyLight = new THREE.DirectionalLight(0xfffaf2, 0.74);
     keyLight.position.set(42, 88, 34);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -394,15 +395,15 @@ export function RivalsViewport3D({
             }
           }
 
-          // Align UV offset with part center relative to Floor top Y=0 and sibling slit-wall parts
+          // Align UVs to part stud coordinates & floor Y=0 across walls, gazebo, slit walls, and ramps
           const parentPos = mesh.parent ? mesh.parent.position : new THREE.Vector3();
-          const zOddTileHalf = Math.abs(mesh.scale.z - ARENA_STUDS_PER_TILE) < 0.25 && Math.abs(mesh.position.z) < 0.1 ? 2.5 : 0;
-          const xOddTileHalf = Math.abs(mesh.scale.x - ARENA_STUDS_PER_TILE) < 0.25 && Math.abs(mesh.position.x) < 0.1 ? 2.5 : 0;
-          const uvOffset = new THREE.Vector3(
-            mesh.position.x + xOddTileHalf,
-            mesh.position.y + (mesh.parent?.name === 'Model' ? parentPos.y + 12.5 : 12.5),
-            mesh.position.z + zOddTileHalf,
+          const [ox, oy, oz] = computeArenaPartUvOffset(
+            mesh.position,
+            mesh.scale,
+            mesh.parent?.name,
+            parentPos,
           );
+          const uvOffset = new THREE.Vector3(ox, oy, oz);
 
           const remapped = prepareArenaMeshGeometry(mesh, mesh.scale, uvOffset);
           disposableGeometries.push(remapped);
@@ -436,6 +437,7 @@ export function RivalsViewport3D({
     let lastRawPixelsRef: Uint8ClampedArray | null = null;
     let lastTexW = 0;
     let lastTexH = 0;
+    let lastStudsPerTile = ARENA_STUDS_PER_TILE;
     let lastAmbientMult = -1;
     function syncArenaTexture() {
       const { arenaTexture: texItem, showShiftedTexture: shifted, skybox: curSky } = propsRef.current;
@@ -444,6 +446,9 @@ export function RivalsViewport3D({
       const targetW = isVanilla ? 128 : Math.max(1, texItem.width || TEXTURE_SIZE);
       const targetH = isVanilla ? 128 : Math.max(1, texItem.height || TEXTURE_SIZE);
       const filterMode = isVanilla ? 'linear' : texItem.filterMode;
+      const effectiveStudsPerTile = isVanilla
+        ? ARENA_STUDS_PER_TILE
+        : Math.max(1, texItem.studsPerTile || ARENA_STUDS_PER_TILE);
 
       const changed =
         texItem.id !== lastTexId ||
@@ -452,7 +457,8 @@ export function RivalsViewport3D({
         filterMode !== lastFilterMode ||
         texItem.rawPixels !== lastRawPixelsRef ||
         targetW !== lastTexW ||
-        targetH !== lastTexH;
+        targetH !== lastTexH ||
+        effectiveStudsPerTile !== lastStudsPerTile;
 
       if (changed) {
         lastTexId = texItem.id;
@@ -462,6 +468,7 @@ export function RivalsViewport3D({
         lastRawPixelsRef = texItem.rawPixels;
         lastTexW = targetW;
         lastTexH = targetH;
+        lastStudsPerTile = effectiveStudsPerTile;
 
         const srcPixels = isVanilla
           ? vanillaPixels
@@ -482,6 +489,9 @@ export function RivalsViewport3D({
           arenaAccentMat.needsUpdate = true;
         }
 
+        const repeatScale = ARENA_STUDS_PER_TILE / effectiveStudsPerTile;
+        arenaTex.repeat.set(repeatScale, repeatScale);
+
         const img = arenaTex.image as unknown as { data: Uint8Array };
         if (srcPixels.length === img.data.length) {
           img.data.set(srcPixels);
@@ -492,8 +502,8 @@ export function RivalsViewport3D({
       const ambientMult = getArenaSkyAmbientMultiplier(curSky);
       if (ambientMult !== lastAmbientMult) {
         lastAmbientMult = ambientMult;
-        hemiLight.intensity = 0.36 * ambientMult;
-        keyLight.intensity = 0.94 * ambientMult;
+        hemiLight.intensity = 0.30 * ambientMult;
+        keyLight.intensity = 0.74 * ambientMult;
       }
     }
 

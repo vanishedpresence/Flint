@@ -92,9 +92,12 @@ export function computeStudPlanarUV(
   const any = Math.abs(ny);
   const anz = Math.abs(nz);
 
-  // Ramp slope face has roughly equal |ny| and |nz| components (~0.707)
+  // Wedge ramp slope face (~45 deg normal in YZ): compute distance along the actual slope direction
   if (any > 0.35 && anz > 0.35 && anx < 0.3) {
-    const slopeCoord = Math.hypot((0.5 - py) * sy, (0.5 + pz) * sz);
+    const slopeCoord =
+      ny * nz < 0
+        ? Math.hypot((py + 0.5) * sy, (pz + 0.5) * sz)
+        : Math.hypot((0.5 - py) * sy, (0.5 + pz) * sz);
     return [wx / studsPerTile, slopeCoord / studsPerTile];
   }
 
@@ -105,6 +108,39 @@ export function computeStudPlanarUV(
     return [wz / studsPerTile, wy / studsPerTile];
   }
   return [wx / studsPerTile, wy / studsPerTile];
+}
+
+/**
+ * Computes seam-aligned stud offsets for each glTF node so:
+ * - Vertical V is anchored to the arena floor (Y = 0) across all heights (walls, gazebo, slit walls)
+ * - Horizontal U/V starts cleanly at integer tile boundaries on every standalone part and rotated outer wall
+ * - Slit-wall compound sub-parts share continuous parent-local coordinates across posts, lintel, and base
+ */
+export function computeArenaPartUvOffset(
+  meshPos: { x: number; y: number; z: number },
+  meshScale: { x: number; y: number; z: number },
+  parentName: string | undefined,
+  parentPos: { x: number; y: number; z: number },
+): [number, number, number] {
+  const isCompoundSlitPart = parentName === 'Model' && Math.abs(meshScale.y - 15) > 0.25;
+  const offsetY =
+    parentName === 'Model'
+      ? meshPos.y + parentPos.y + 12.5
+      : meshPos.y + 12.5;
+
+  if (isCompoundSlitPart) {
+    return [
+      meshPos.x + 10,
+      offsetY,
+      0.5 * meshScale.z,
+    ];
+  }
+
+  return [
+    0.5 * meshScale.x,
+    offsetY,
+    0.5 * meshScale.z,
+  ];
 }
 
 /**

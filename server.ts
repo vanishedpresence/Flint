@@ -1046,6 +1046,7 @@ async function startServer() {
       const zip = new JSZip();
 
       const rootFiles = [
+        'README.md',
         'package.json',
         'index.html',
         'tsconfig.json',
