@@ -2,14 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    if let Some(code) = rivals_studio_lib::sky_compile_worker() {
+    if let Some(code) = flint_lib::sky_compile_worker() {
         std::process::exit(code);
     }
-    if let Some(code) = rivals_studio_lib::flint_guardian_worker() {
+    if let Some(code) = flint_lib::flint_guardian_worker() {
         std::process::exit(code);
     }
-    if let Some(code) = rivals_studio_lib::bcs_quick_join_worker() {
+    if let Some(code) = flint_lib::bcs_quick_join_worker() {
         std::process::exit(code);
     }
-    rivals_studio_lib::run();
+    flint_lib::run();
 }

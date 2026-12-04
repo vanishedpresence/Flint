@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent as ReactMouseEvent } from 'react';
 import {
+  AlertTriangle,
   CloudMoon,
   Copy,
   Cpu,
@@ -11,6 +12,7 @@ import {
   Rocket,
   RotateCw,
   Square,
+  Star,
   Volume2,
   X,
 } from 'lucide-react';
@@ -57,6 +59,7 @@ import {
   joinRivalsServer,
   loadDesktopProfilesStore,
   minimizeDesktopWindow,
+  openExternalUrl,
   readCustomFflagsFromLocalStorage,
   rejoinReservedServer,
   saveDesktopProfilesStore,
@@ -78,6 +81,15 @@ import {
   type BcsNotificationItem,
   type BcsPresenceStatus,
 } from './utils/bountyCharms';
+import {
+  completeGithubStarPrompt,
+  FLINT_GITHUB_URL,
+  GITHUB_PROMPT_DWELL_MS,
+  readGithubPromptState,
+  shouldShowGithubStarPrompt,
+  snoozeGithubStarPrompt,
+  writeGithubPromptState,
+} from './utils/githubPrompt';
 import { SkyboxEditor } from './components/SkyboxEditor';
 import { TextureEditor } from './components/TextureEditor';
 import { SoundEditor } from './components/SoundEditor';
@@ -86,6 +98,7 @@ import { BcsTab } from './components/BcsTab';
 import { ClientEngine } from './components/ClientEngine';
 import { DeployModal } from './components/DeployModal';
 import { ProfilesModal } from './components/ProfilesModal';
+import { GithubStarPrompt } from './components/GithubStarPrompt';
 
 const NAV_ITEMS: Array<{
   id: StudioTab;
@@ -258,6 +271,12 @@ export default function App() {
   const [bcsMutedUsernames, setBcsMutedUsernames] = useState<string[]>(initialBcsPrefs.mutedUsernames);
   const [bcsCustomUsernames, setBcsCustomUsernames] = useState<string[]>(initialBcsPrefs.customUsernames);
   const [bcsAlerts, setBcsAlerts] = useState<BcsNotificationItem[]>([]);
+  const [devWarningDismissed, setDevWarningDismissed] = useState(false);
+  const [githubPromptOpen, setGithubPromptOpen] = useState(false);
+  const githubPromptStateRef = useRef(readGithubPromptState());
+  const sessionStartRef = useRef(Date.now());
+  const interactionCountRef = useRef(0);
+  const promptedThisSessionRef = useRef(false);
 
   const inDesktopApp = isTauriDesktop();
   const builtinTexturesRef = useRef<ArenaTextureItem[]>(INITIAL_ARENA_TEXTURES);
@@ -298,6 +317,51 @@ export default function App() {
   };
 
   const didAutoApplyOnLaunchRef = useRef(false);
+
+  useEffect(() => {
+    const maybeEvaluatePrompt = () => {
+      if (promptedThisSessionRef.current) return;
+      const nowMs = Date.now();
+      const eligible = shouldShowGithubStarPrompt({
+        state: githubPromptStateRef.current,
+        nowMs,
+        sessionElapsedMs: nowMs - sessionStartRef.current,
+        interactionsCount: interactionCountRef.current,
+      });
+      if (eligible) {
+        promptedThisSessionRef.current = true;
+        setGithubPromptOpen(true);
+      }
+    };
+
+    const recordInteraction = () => {
+      interactionCountRef.current += 1;
+      maybeEvaluatePrompt();
+    };
+
+    window.addEventListener('pointerdown', recordInteraction, { passive: true });
+    window.addEventListener('keydown', recordInteraction, { passive: true });
+    const timer = window.setInterval(maybeEvaluatePrompt, Math.min(3000, GITHUB_PROMPT_DWELL_MS));
+    return () => {
+      window.removeEventListener('pointerdown', recordInteraction);
+      window.removeEventListener('keydown', recordInteraction);
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const handleSnoozeGithubPrompt = useCallback(() => {
+    const next = snoozeGithubStarPrompt(githubPromptStateRef.current, Date.now());
+    githubPromptStateRef.current = next;
+    writeGithubPromptState(next);
+    setGithubPromptOpen(false);
+  }, []);
+
+  const handleCompleteGithubPrompt = useCallback(() => {
+    const next = completeGithubStarPrompt(githubPromptStateRef.current, Date.now());
+    githubPromptStateRef.current = next;
+    writeGithubPromptState(next);
+    setGithubPromptOpen(false);
+  }, []);
 
   const hydrateBuiltinSoundSamples = useCallback((slotList: SoundSlotConfig[]): Promise<void> => {
     const jobs: Promise<void>[] = [];
@@ -984,20 +1048,23 @@ export default function App() {
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
+            <img
+              src="/assets/aistudio/FlintLogo_82e5b51e.png"
+              alt="Flint logo"
+              data-testid="flint-header-logo"
+              className="h-6 w-6 object-contain select-none pointer-events-none"
+            />
             <h1 className="text-[15px] font-semibold tracking-tight text-white">
               Flint
             </h1>
-            <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
-            <img
-              src="/assets/aistudio/rivals_7d8afe38.png"
-              alt="RIVALS mark"
-              className="h-6 w-auto object-contain select-none pointer-events-none"
-            />
           </div>
           {robloxVersion && (
-            <span className="hidden sm:inline-block text-[11px] font-mono text-zinc-400 truncate">
-              {robloxVersion}
-            </span>
+            <>
+              <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
+              <span className="hidden sm:inline-block text-[11px] font-mono text-zinc-400 truncate">
+                {robloxVersion}
+              </span>
+            </>
           )}
         </div>
 
@@ -1075,6 +1142,30 @@ export default function App() {
         </div>
       </header>
 
+      {!devWarningDismissed && (
+        <div
+          role="status"
+          data-testid="dev-warning-banner"
+          className="bg-amber-950/30 border-b border-amber-500/25 px-4 py-1.5 flex items-center justify-between gap-3 text-xs text-amber-200"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">
+              <strong className="font-semibold text-amber-300">In Development:</strong>{' '}
+              Flint is actively being built and some features or overrides may not work as expected yet.
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss development warning"
+            onClick={() => setDevWarningDismissed(true)}
+            className="p-1 rounded hover:bg-amber-400/10 text-amber-300/80 hover:text-amber-200 transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {rejoinFeedback && (
         <div className="bg-[#111113] border-b border-white/[0.08] px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
           <span className="text-zinc-200">{rejoinFeedback.text}</span>
@@ -1115,8 +1206,8 @@ export default function App() {
       {/* Main Workspace with Icon-Only Left Sidebar */}
       <div className="flex-1 flex min-h-0">
         <aside
-          aria-label="Primary studio navigation"
-          className="w-14 shrink-0 bg-[#111113] border-r border-white/[0.08] flex flex-col items-center py-3 gap-2"
+          aria-label="Primary Flint navigation"
+          className="w-14 shrink-0 bg-[#111113] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 gap-2"
         >
           <nav
             role="tablist"
@@ -1157,6 +1248,26 @@ export default function App() {
               );
             })}
           </nav>
+
+          <a
+            href={FLINT_GITHUB_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Star Flint on GitHub"
+            title="Star Flint on GitHub"
+            onClick={(e) => {
+              if (inDesktopApp) {
+                e.preventDefault();
+                void openExternalUrl(FLINT_GITHUB_URL);
+              }
+            }}
+            className="group relative w-10 h-10 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          >
+            <Star className="w-4.5 h-4.5" />
+            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 top-1/2 -translate-y-1/2 z-40 whitespace-nowrap rounded-md bg-[#27272C] border border-white/[0.12] px-2.5 py-1 text-xs font-medium text-zinc-100 shadow-xl">
+              Star on GitHub
+            </span>
+          </a>
         </aside>
 
         <main className="flex-1 min-w-0 px-4 lg:px-6 py-4 overflow-y-auto">
@@ -1274,6 +1385,13 @@ export default function App() {
         onDeleteProfile={handleDeleteProfile}
         onExportProfile={handleExportProfile}
         onImportProfileJson={handleImportProfileJson}
+      />
+
+      <GithubStarPrompt
+        open={githubPromptOpen}
+        onStarred={handleCompleteGithubPrompt}
+        onSnooze={handleSnoozeGithubPrompt}
+        onAlreadyStarred={handleCompleteGithubPrompt}
       />
     </div>
   );

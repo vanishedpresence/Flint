@@ -164,7 +164,7 @@ export interface ClientAssetRule {
 
 export interface RivalsProfileManifest {
   version: string;
-  engine: 'rivals-studio-desktop';
+  engine: 'flint-desktop';
   game: 'Roblox RIVALS';
   generatedAt: string;
   backgroundService: BackgroundServiceSettings;

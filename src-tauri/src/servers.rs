@@ -337,7 +337,7 @@ pub async fn search_rivals_servers(
     tokio::task::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(7))
-            .user_agent("Flint/2.0 (Roblox RIVALS Studio)")
+            .user_agent("Flint/2.0 (Windows Desktop)")
             .build()
             .map_err(|e| format!("HTTP client error: {}", e))?;
 
@@ -622,7 +622,7 @@ pub async fn get_rivals_meta() -> Result<RivalsMetaResponse, String> {
     tokio::task::spawn_blocking(move || {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(6))
-            .user_agent("Flint/2.0 (Roblox RIVALS Studio)")
+            .user_agent("Flint/2.0 (Windows Desktop)")
             .build()
             .map_err(|e| format!("HTTP client error: {}", e))?;
 

@@ -20,7 +20,7 @@ pub struct RivalsProfile {
 }
 
 fn default_engine() -> String {
-    "rivals-studio-desktop".to_string()
+    "flint-desktop".to_string()
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

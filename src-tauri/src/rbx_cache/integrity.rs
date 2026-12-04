@@ -74,7 +74,7 @@ pub struct Refused(pub Verdict);
 
 impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "this is {}, and RIVALS Studio does not swap 3D models", self.0.what())
+        write!(f, "this is {}, and Flint does not swap 3D models", self.0.what())
     }
 }
 

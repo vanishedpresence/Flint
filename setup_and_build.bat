@@ -110,7 +110,7 @@ if !errorlevel! neq 0 (
 call npm run tauri:build
 if !errorlevel! neq 0 (
   echo [!] Tauri CLI build returned an error; checking direct Cargo release build...
-  if exist "src-tauri\target\release\rivals-studio.exe" del /f /q "src-tauri\target\release\rivals-studio.exe" >nul 2>&1
+  if exist "src-tauri\target\release\flint.exe" del /f /q "src-tauri\target\release\flint.exe" >nul 2>&1
   call cargo build --release --manifest-path "src-tauri\Cargo.toml"
   if !errorlevel! neq 0 (
     echo.
@@ -124,7 +124,6 @@ if !errorlevel! neq 0 (
 
 set "BUILT_EXE="
 if exist "src-tauri\target\release\Flint.exe" set "BUILT_EXE=src-tauri\target\release\Flint.exe"
-if not defined BUILT_EXE if exist "src-tauri\target\release\rivals-studio.exe" set "BUILT_EXE=src-tauri\target\release\rivals-studio.exe"
 if not defined BUILT_EXE if exist "src-tauri\target\release\flint.exe" set "BUILT_EXE=src-tauri\target\release\flint.exe"
 
 if not defined BUILT_EXE (

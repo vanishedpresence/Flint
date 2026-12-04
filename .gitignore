@@ -7,5 +7,5 @@ coverage/
 .env*
 !.env.example
 src-tauri/target/
-RIVALS-Studio.exe
+Flint.exe
 .agents

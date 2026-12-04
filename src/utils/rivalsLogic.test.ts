@@ -71,6 +71,19 @@ import {
   parseAssetSourceInput,
   sanitizeImportedName,
 } from './externalAsset.ts';
+import {
+  DEFAULT_GITHUB_PROMPT_STATE,
+  FLINT_GITHUB_URL,
+  GITHUB_PROMPT_DWELL_MS,
+  GITHUB_PROMPT_SNOOZE_MS,
+  GITHUB_STAR_SCREENSHOT_URL,
+  completeGithubStarPrompt,
+  readGithubPromptState,
+  shouldShowGithubStarPrompt,
+  snoozeGithubStarPrompt,
+  writeGithubPromptState,
+  type GithubPromptStorageLike,
+} from './githubPrompt.ts';
 
 test('computeSkyMovementClock runs strictly forward and scales by animationSpeed', () => {
   assert.equal(computeSkyMovementClock(1.2, false, 1.45, 2.0), 0);
@@ -688,6 +701,113 @@ test('parseAssetSourceInput, GitHub raw conversion, and SSRF validators enforce 
   assert.equal(isPrivateOrReservedIp('2606:4700:4700::1111'), false);
 
   assert.equal(sanitizeImportedName('/path/to/my-grid.png', 'Fallback'), 'my-grid');
+});
+
+test('deploy manifest uses flint-desktop engine identifier and githubPrompt respects dwell, snooze, and completion', () => {
+  const payload = buildDeployPayload({
+    skybox: ANIMATED_SKY_PRESETS[0],
+    activeTexture: INITIAL_ARENA_TEXTURES[0],
+    sounds: INITIAL_SOUND_SLOTS,
+    fflags: DEFAULT_ROBLOX_FFLAGS,
+    customFflags: DEFAULT_CUSTOM_FFLAGS_CONFIG,
+    backgroundService: DEFAULT_BACKGROUND_SERVICE,
+    removeArms: false,
+  });
+  assert.equal(payload.manifest.engine, 'flint-desktop');
+  assert.equal(FLINT_GITHUB_URL, 'https://github.com/vanishedpresence/Flint');
+  assert.equal(
+    GITHUB_STAR_SCREENSHOT_URL,
+    '/assets/aistudio/Zrzut_ekranu_2026-12-03_191149_4f19b10d.png',
+  );
+
+  // Blocked before dwell time or before any user interaction
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: DEFAULT_GITHUB_PROMPT_STATE,
+      nowMs: 5_000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS - 100,
+      interactionsCount: 2,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: DEFAULT_GITHUB_PROMPT_STATE,
+      nowMs: 20_000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 1000,
+      interactionsCount: 0,
+    }),
+    false,
+  );
+
+  // Allowed once dwell + interaction satisfied
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: DEFAULT_GITHUB_PROMPT_STATE,
+      nowMs: 20_000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 1000,
+      interactionsCount: 1,
+    }),
+    true,
+  );
+
+  // Snooze blocks until cooldown expires, then shows only occasionally
+  const snoozed = snoozeGithubStarPrompt(DEFAULT_GITHUB_PROMPT_STATE, 20_000);
+  assert.equal(snoozed.dismissCount, 1);
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: snoozed,
+      nowMs: 20_000 + GITHUB_PROMPT_SNOOZE_MS - 1000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 1000,
+      interactionsCount: 2,
+      randomSample: 0.1,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: snoozed,
+      nowMs: 20_000 + GITHUB_PROMPT_SNOOZE_MS + 1000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 1000,
+      interactionsCount: 2,
+      randomSample: 0.2,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: snoozed,
+      nowMs: 20_000 + GITHUB_PROMPT_SNOOZE_MS + 1000,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 1000,
+      interactionsCount: 2,
+      randomSample: 0.8,
+    }),
+    false,
+  );
+
+  // Completed / starred permanently suppresses prompt and round-trips through storage
+  const completed = completeGithubStarPrompt(snoozed, 50_000);
+  assert.equal(
+    shouldShowGithubStarPrompt({
+      state: completed,
+      nowMs: 999_999_999,
+      sessionElapsedMs: GITHUB_PROMPT_DWELL_MS + 5000,
+      interactionsCount: 5,
+      randomSample: 0.01,
+    }),
+    false,
+  );
+
+  const backing = new Map<string, string>();
+  const storage: GithubPromptStorageLike = {
+    getItem: (k) => backing.get(k) ?? null,
+    setItem: (k, v) => {
+      backing.set(k, v);
+    },
+  };
+  writeGithubPromptState(completed, storage);
+  const reloaded = readGithubPromptState(storage);
+  assert.deepEqual(reloaded, completed);
 });
 
 

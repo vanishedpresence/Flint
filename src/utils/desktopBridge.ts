@@ -351,6 +351,17 @@ export async function startDesktopWindowDrag(): Promise<void> {
   }
 }
 
+export async function openExternalUrl(url: string): Promise<boolean> {
+  const tauri = getTauri();
+  if (!tauri) return false;
+  try {
+    await tauri.invoke('open_external_url', { url });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function searchRivalsServers(options?: {
   city?: string;
   country?: string;

@@ -8,12 +8,10 @@ use tracing::{info, warn};
 
 const HOSTS_START_MARKER: &str = "# FLINT-START";
 const HOSTS_END_MARKER: &str = "# FLINT-END";
-const LEGACY_HOSTS_START: &str = "# RIVALS-STUDIO-START";
-const LEGACY_HOSTS_END: &str = "# RIVALS-STUDIO-END";
 const CA_START_MARKER: &str = "### FLINT-CA-START ###";
 const CA_END_MARKER: &str = "### FLINT-CA-END ###";
 
-pub fn studio_data_dir() -> PathBuf {
+pub fn flint_data_dir() -> PathBuf {
     if let Some(local) = dirs::data_local_dir() {
         return local.join("Flint");
     }
@@ -256,11 +254,6 @@ pub fn patch_roblox_cacert(roblox_dir: &Path, ca_pem: &str) -> usize {
             if cacert.exists() {
                 if let Ok(existing) = fs::read_to_string(&cacert) {
                     let cleaned = strip_marker_block(&existing, CA_START_MARKER, CA_END_MARKER);
-                    let cleaned = strip_marker_block(
-                        &cleaned,
-                        "### RIVALS-STUDIO-CA-START ###",
-                        "### RIVALS-STUDIO-CA-END ###",
-                    );
                     if template_cleaned.is_none() {
                         template_cleaned = Some(cleaned.clone());
                     }
@@ -280,11 +273,6 @@ pub fn patch_roblox_cacert(roblox_dir: &Path, ca_pem: &str) -> usize {
             .or_else(|| template_cleaned.clone());
         if let Some(base) = existing {
             let cleaned = strip_marker_block(&base, CA_START_MARKER, CA_END_MARKER);
-            let cleaned = strip_marker_block(
-                &cleaned,
-                "### RIVALS-STUDIO-CA-START ###",
-                "### RIVALS-STUDIO-CA-END ###",
-            );
             if fs::create_dir_all(mod_dir.join("ssl")).is_ok() {
                 let next = format!("{}{}", cleaned.trim_end(), block);
                 if fs::write(&mod_cacert, next).is_ok() {
@@ -303,16 +291,9 @@ pub fn restore_roblox_cacert(roblox_dir: &Path) -> usize {
         for cacert in cacert_candidates(&ver_dir) {
             if cacert.exists() {
                 if let Ok(existing) = fs::read_to_string(&cacert) {
-                    if existing.contains(CA_START_MARKER)
-                        || existing.contains("### RIVALS-STUDIO-CA-START ###")
-                    {
+                    if existing.contains(CA_START_MARKER) {
                         let cleaned =
                             strip_marker_block(&existing, CA_START_MARKER, CA_END_MARKER);
-                        let cleaned = strip_marker_block(
-                            &cleaned,
-                            "### RIVALS-STUDIO-CA-START ###",
-                            "### RIVALS-STUDIO-CA-END ###",
-                        );
                         if fs::write(&cacert, cleaned).is_ok() {
                             restored += 1;
                         }
@@ -325,9 +306,7 @@ pub fn restore_roblox_cacert(roblox_dir: &Path) -> usize {
         let mod_cacert = mod_dir.join("ssl").join("cacert.pem");
         if mod_cacert.exists() {
             if let Ok(existing) = fs::read_to_string(&mod_cacert) {
-                if existing.contains(CA_START_MARKER)
-                    || existing.contains("### RIVALS-STUDIO-CA-START ###")
-                {
+                if existing.contains(CA_START_MARKER) {
                     let _ = fs::remove_file(&mod_cacert);
                     restored += 1;
                 }
@@ -584,7 +563,7 @@ pub fn patch_platform_textures(roblox_dir: &Path, base_dir: &Path) -> Result<usi
     for sky_dir in collect_sky_dirs(roblox_dir) {
         for (dst_name, dds_bytes) in &encoded_faces {
             let dst = sky_dir.join(dst_name);
-            let bak = sky_dir.join(format!("{dst_name}.rivals-studio.bak"));
+            let bak = sky_dir.join(format!("{dst_name}.flint.bak"));
             if dst.exists() && !bak.exists() {
                 let _ = fs::copy(&dst, &bak);
             }
@@ -609,7 +588,7 @@ pub fn restore_platform_textures(roblox_dir: &Path) -> usize {
     for sky_dir in collect_sky_dirs(roblox_dir) {
         for dst_name in sky_names {
             let dst = sky_dir.join(dst_name);
-            let bak = sky_dir.join(format!("{dst_name}.rivals-studio.bak"));
+            let bak = sky_dir.join(format!("{dst_name}.flint.bak"));
             if bak.exists() {
                 if fs::copy(&bak, &dst).is_ok() {
                     let _ = fs::remove_file(&bak);
@@ -719,7 +698,7 @@ pub fn sync_live_fflag_cache(
 
 pub fn is_hosts_redirect_active() -> bool {
     if let Ok(content) = fs::read_to_string(hosts_file_path()) {
-        return (content.contains(HOSTS_START_MARKER) || content.contains(LEGACY_HOSTS_START))
+        return content.contains(HOSTS_START_MARKER)
             && content.contains("assetdelivery.roblox.com");
     }
     false
@@ -761,7 +740,6 @@ pub fn enable_hosts_redirect() -> bool {
         let path = hosts_file_path();
         let existing = fs::read_to_string(&path).unwrap_or_default();
         let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
-        let cleaned = strip_marker_block(&cleaned, LEGACY_HOSTS_START, LEGACY_HOSTS_END);
         let next = format!(
             "{}\r\n{}\r\n127.0.0.1 assetdelivery.roblox.com\r\n127.0.0.1 contentdelivery.roblox.com\r\n127.0.0.1 fts.rbxcdn.com\r\n{}\r\n",
             cleaned.trim_end(),
@@ -775,15 +753,15 @@ pub fn enable_hosts_redirect() -> bool {
             return true;
         }
 
-        let temp_script = studio_data_dir().join("apply_hosts.ps1");
+        let temp_script = flint_data_dir().join("apply_hosts.ps1");
         let ps_body = r#"$h = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = Get-Content -Path $h -ErrorAction SilentlyContinue
 $out = @()
 $skip = $false
 foreach ($line in $lines) {
   $t = $line.Trim()
-  if ($t -eq '# FLINT-START' -or $t -eq '# RIVALS-STUDIO-START') { $skip = $true; continue }
-  if ($t -eq '# FLINT-END' -or $t -eq '# RIVALS-STUDIO-END') { $skip = $false; continue }
+  if ($t -eq '# FLINT-START') { $skip = $true; continue }
+  if ($t -eq '# FLINT-END') { $skip = $false; continue }
   if (-not $skip) { $out += $line }
 }
 $out += '# FLINT-START'
@@ -794,7 +772,7 @@ $out += '# FLINT-END'
 Set-Content -Path $h -Value $out -Encoding Ascii
 ipconfig /flushdns | Out-Null
 "#;
-        let _ = fs::create_dir_all(studio_data_dir());
+        let _ = fs::create_dir_all(flint_data_dir());
         if fs::write(&temp_script, ps_body).is_ok() {
             let arg_list = format!(
                 "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'",
@@ -824,7 +802,6 @@ pub fn disable_hosts_redirect_direct_only() {
         let path = hosts_file_path();
         if let Ok(existing) = fs::read_to_string(&path) {
             let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
-            let cleaned = strip_marker_block(&cleaned, LEGACY_HOSTS_START, LEGACY_HOSTS_END);
             let _ = fs::write(&path, cleaned);
         }
     }
@@ -843,22 +820,21 @@ pub fn disable_hosts_redirect() {
         let path = hosts_file_path();
         if let Ok(existing) = fs::read_to_string(&path) {
             let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
-            let cleaned = strip_marker_block(&cleaned, LEGACY_HOSTS_START, LEGACY_HOSTS_END);
             if fs::write(&path, cleaned).is_ok() {
                 flush_windows_dns();
                 return;
             }
         }
 
-        let temp_script = studio_data_dir().join("clear_hosts.ps1");
+        let temp_script = flint_data_dir().join("clear_hosts.ps1");
         let ps_body = r#"$h = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = Get-Content -Path $h -ErrorAction SilentlyContinue
 $out = @()
 $skip = $false
 foreach ($line in $lines) {
   $t = $line.Trim()
-  if ($t -eq '# FLINT-START' -or $t -eq '# RIVALS-STUDIO-START') { $skip = $true; continue }
-  if ($t -eq '# FLINT-END' -or $t -eq '# RIVALS-STUDIO-END') { $skip = $false; continue }
+  if ($t -eq '# FLINT-START') { $skip = $true; continue }
+  if ($t -eq '# FLINT-END') { $skip = $false; continue }
   if (-not $skip) { $out += $line }
 }
 Set-Content -Path $h -Value $out -Encoding Ascii
@@ -888,17 +864,6 @@ pub fn set_windows_startup(enabled: bool) {
 
         if let Ok(exe_path) = std::env::current_exe() {
             let exe_str = exe_path.display().to_string();
-            let _ = Command::new("reg")
-                .args([
-                    "delete",
-                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                    "/v",
-                    "RIVALSStudio",
-                    "/f",
-                ])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
-
             if enabled {
                 let _ = Command::new("reg")
                     .args([

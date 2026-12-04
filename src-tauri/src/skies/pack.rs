@@ -2,7 +2,7 @@
 
 use super::d3d;
 use super::effects::{self, EffectSrc, SkyShaderOptions};
-use crate::cache::studio_data_dir;
+use crate::cache::flint_data_dir;
 use anyhow::{anyhow, bail, Result};
 use md5::{Digest, Md5};
 use std::collections::{HashMap, HashSet};
@@ -161,7 +161,7 @@ fn compile_shader(
 }
 
 fn cache_dir() -> Option<PathBuf> {
-    let dir = studio_data_dir().join("shader-cache");
+    let dir = flint_data_dir().join("shader-cache");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -250,7 +250,7 @@ fn compile_in_worker(source: &str, target: &str) -> Option<Result<Vec<u8>>> {
 
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let exe = std::env::current_exe().ok()?;
-    let dir = std::env::temp_dir().join("rivals-studio-shaders");
+    let dir = std::env::temp_dir().join("flint-shaders");
     std::fs::create_dir_all(&dir).ok()?;
     let stamp = format!("{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let input = dir.join(format!("{stamp}.hlsl"));

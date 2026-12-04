@@ -1,6 +1,6 @@
 //! Finds every installed Roblox / bootstrapper client and installs or restores shaders_d3d11.pack.
 
-use crate::cache::studio_data_dir;
+use crate::cache::flint_data_dir;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const PACK_NAME: &str = "shaders_d3d11.pack";
 const ORIGINAL_NAME: &str = "shaders_d3d11.pack.original";
-const BACKUP_SUFFIX: &str = ".rivals-studio.bak";
+const BACKUP_SUFFIX: &str = ".flint.bak";
 
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -24,7 +24,7 @@ struct State {
 }
 
 pub fn store_dir() -> Result<PathBuf> {
-    let path = studio_data_dir().join("skies");
+    let path = flint_data_dir().join("skies");
     std::fs::create_dir_all(&path)?;
     Ok(path)
 }

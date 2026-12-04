@@ -1597,6 +1597,42 @@ fn window_close(app: AppHandle) {
 }
 
 #[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if trimmed != "https://github.com/vanishedpresence/Flint" {
+        return Err("External URL not allowlisted.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Command::new("cmd")
+            .args(["/C", "start", "", trimmed])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("Failed opening external URL: {}", e))?;
+        return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed opening external URL: {}", e))?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(trimmed)
+            .spawn()
+            .map_err(|e| format!("Failed opening external URL: {}", e))?;
+        return Ok(());
+    }
+}
+
+#[tauri::command]
 fn window_start_dragging(app: AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.start_dragging();
@@ -1615,7 +1651,7 @@ fn show_main_window(app: &AppHandle) {
 pub fn run() {
     tracing_subscriber::fmt::init();
 
-    let data_dir = cache::studio_data_dir();
+    let data_dir = cache::flint_data_dir();
     if !acquire_single_instance_lock(&data_dir) {
         std::process::exit(0);
     }
@@ -1690,7 +1726,8 @@ pub fn run() {
             window_toggle_maximize,
             window_is_maximized,
             window_close,
-            window_start_dragging
+            window_start_dragging,
+            open_external_url
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

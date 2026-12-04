@@ -313,7 +313,7 @@ async fn resolve_host_doh(client: &reqwest::Client, host: &str) -> Vec<SocketAdd
 
 pub fn ensure_tls_acceptor(cert_dir: &Path) -> Result<(TlsAcceptor, PathBuf, String)> {
     fs::create_dir_all(cert_dir)?;
-    let ca_pem_path = cert_dir.join("RIVALS-Studio-CA.cer");
+    let ca_pem_path = cert_dir.join("Flint-CA.cer");
     let ca_der_path = cert_dir.join("ca_cert.der");
     let leaf_der_path = cert_dir.join("leaf_cert.der");
     let leaf_key_path = cert_dir.join("leaf_key.der");
@@ -1122,7 +1122,7 @@ pub async fn bind_and_run_proxy(acceptor: TlsAcceptor, state: Arc<ProxyState>) -
         }
     };
 
-    info!("RIVALS Studio HTTPS proxy active on https://127.0.0.1:443");
+    info!("Flint HTTPS proxy active on https://127.0.0.1:443");
     let _ = tokio::spawn(async move {
         loop {
             if let Ok((stream, _)) = listener.accept().await {

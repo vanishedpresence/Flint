@@ -456,7 +456,7 @@ fn scan_bcs_blocking(
 
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(7))
-        .user_agent("Flint/2.0 (Roblox RIVALS Studio)")
+        .user_agent("Flint/2.0 (Windows Desktop)")
         .build()
         .map_err(|e| format!("HTTP client error: {}", e))?;
 

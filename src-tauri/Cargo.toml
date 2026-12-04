@@ -1,12 +1,12 @@
 [package]
-name = "rivals-studio"
+name = "flint"
 version = "2.0.0"
 description = "Flint desktop application and background client engine for Roblox RIVALS."
 authors = ["Flint"]
 edition = "2021"
 
 [lib]
-name = "rivals_studio_lib"
+name = "flint_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

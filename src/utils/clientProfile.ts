@@ -115,7 +115,7 @@ export function buildRivalsManifest(params: {
 
   return {
     version: '2.0.0',
-    engine: 'rivals-studio-desktop',
+    engine: 'flint-desktop',
     game: 'Roblox RIVALS',
     generatedAt: new Date().toISOString(),
     backgroundService: { ...(backgroundService ?? DEFAULT_BACKGROUND_SERVICE) },
