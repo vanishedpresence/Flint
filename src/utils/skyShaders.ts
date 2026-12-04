@@ -235,7 +235,7 @@ vec3 renderDefaultDome(vec3 n) {
   vec3 col = mix(hor, mid, smoothstep(0.0, 0.28, up));
   col = mix(col, zen, smoothstep(0.24, 0.85, up));
   if (n.y < 0.0) {
-    col = mix(hor * 0.92, vec3(0.45, 0.53, 0.64), smoothstep(0.0, 0.45, clamp(-n.y, 0.0, 1.0)));
+    col = mix(hor, vec3(0.45, 0.53, 0.64), smoothstep(0.0, 0.50, clamp(-n.y, 0.0, 1.0)));
   }
   return col;
 }
@@ -260,7 +260,7 @@ vec3 renderAurora(vec3 n, float clock) {
 
   if (n.y < 0.0) {
     float below = clamp(-n.y, 0.0, 1.0);
-    night = mix(horizonCol * 0.72, vec3(0.008, 0.015, 0.032), smoothstep(0.0, 0.45, below));
+    night = mix(horizonCol, vec3(0.008, 0.015, 0.032), smoothstep(0.0, 0.50, below));
   }
 
   vec4 SHAPE[4];
@@ -319,10 +319,8 @@ vec3 renderAurora(vec3 n, float clock) {
   light *= clamp((1.05 - e) / 0.16, 0.0, 1.0) * smoothstep(-0.02, 0.05, n.y);
   light = 1.0 - exp(-light * 1.48);
 
-  if (n.y < 0.02) {
-    float reflMask = exp(-max(-n.y, 0.0) * 7.0);
-    night += vec3(0.04, 0.24, 0.20) * reflMask * 0.45;
-  }
+  float reflMask = exp(-abs(n.y) * 8.5) * smoothstep(0.08, -0.05, n.y);
+  night += vec3(0.04, 0.24, 0.20) * reflMask * 0.45;
 
   vec3 grid = n * 165.0;
   vec3 box = floor(grid);
@@ -348,7 +346,7 @@ vec3 renderEclipse(vec3 n, float clock) {
   vec3 col = mix(horSky, midSky, smoothstep(0.0, 0.25, up));
   col = mix(col, zenith, smoothstep(0.18, 0.85, up));
   if (n.y < 0.0) {
-    col = mix(horSky * 0.65, vec3(0.015, 0.010, 0.022), smoothstep(0.0, 0.45, clamp(-n.y, 0.0, 1.0)));
+    col = mix(horSky, vec3(0.015, 0.010, 0.022), smoothstep(0.0, 0.50, clamp(-n.y, 0.0, 1.0)));
   }
 
   vec3 sunDir = normalize(vec3(0.62, 0.34, -0.70));
@@ -437,7 +435,7 @@ vec3 renderDusk(vec3 n, float clock) {
   col = mix(col, zenith, smoothstep(0.36, 0.92, up));
 
   if (n.y < 0.0) {
-    col = mix(warmHorizon * 0.70, vec3(0.06, 0.075, 0.13), smoothstep(0.0, 0.35, clamp(-n.y, 0.0, 1.0)));
+    col = mix(warmHorizon, vec3(0.06, 0.075, 0.13), smoothstep(0.0, 0.48, clamp(-n.y, 0.0, 1.0)));
   }
 
   vec3 drift = vec3(0.22 * sin(phase), 0.0, 0.12 * cos(phase));
@@ -465,7 +463,7 @@ vec3 renderCrimson(vec3 n, float clock) {
   col = mix(col, zenith, smoothstep(0.18, 0.80, up));
 
   if (n.y < 0.0) {
-    col = mix(horizonCol * 0.65, vec3(0.012, 0.006, 0.010), smoothstep(0.0, 0.40, clamp(-n.y, 0.0, 1.0)));
+    col = mix(horizonCol, vec3(0.012, 0.006, 0.010), smoothstep(0.0, 0.48, clamp(-n.y, 0.0, 1.0)));
   }
 
   float phi = atan(n.z, n.x);
@@ -498,7 +496,7 @@ vec3 renderDaylight(vec3 n, float clock) {
 
   if (n.y < 0.0) {
     float below = clamp(-n.y, 0.0, 1.0);
-    col = mix(horizonSky * 0.88, vec3(0.24, 0.34, 0.46), smoothstep(0.0, 0.45, below));
+    col = mix(horizonSky, vec3(0.24, 0.34, 0.46), smoothstep(0.0, 0.50, below));
   }
 
   vec3 sunDir = normalize(vec3(0.54, 0.58, -0.61));

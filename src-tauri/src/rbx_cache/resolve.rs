@@ -357,6 +357,10 @@ fn fetch_via_batch(id: u64, place: u64) -> Option<Vec<u8>> {
 }
 
 pub fn fetch(id: u64, ktx2: bool) -> Result<Fetched> {
+    fetch_for_cache(id, ktx2, false)
+}
+
+pub fn fetch_for_cache(id: u64, ktx2: bool, allow_mesh: bool) -> Result<Fetched> {
     let mut url = format!("https://assetdelivery.roblox.com/v1/asset/?id={id}");
     if ktx2 {
         url.push_str("&contentRepresentationPriorityList=");
@@ -397,13 +401,22 @@ pub fn fetch(id: u64, ktx2: bool) -> Result<Fetched> {
         .take(64)
         .read_to_end(&mut body)
         .with_context(|| format!("reading asset {id} header"))?;
-    if integrity::screen_start(asset_type, &body).is_err() {
+    let mesh_start_allowed = allow_mesh
+        && (matches!(asset_type, Some(4 | 40))
+            || matches!(integrity::body_verdict(&body), integrity::Verdict::Mesh));
+    if !mesh_start_allowed && integrity::screen_start(asset_type, &body).is_err() {
         return Ok(Fetched::Withheld);
     }
     reader
         .read_to_end(&mut body)
         .with_context(|| format!("reading asset {id} body"))?;
     anyhow::ensure!(body.len() as u64 <= LIMIT, "asset {id} exceeds 128 MB");
+    if allow_mesh
+        && (matches!(asset_type, Some(4 | 40))
+            || matches!(integrity::body_verdict(&body), integrity::Verdict::Mesh))
+    {
+        return Ok(Fetched::Body(body));
+    }
     match integrity::clear_download(asset_type, body) {
         Ok(b) => Ok(Fetched::Body(b)),
         Err(_) => Ok(Fetched::Withheld),
@@ -419,7 +432,7 @@ pub(crate) fn url_matches_asset_id(url: &str, id: u64) -> bool {
         .replace("%2f", "/")
         .replace("%2F", "/");
     let lower = normalized.to_ascii_lowercase();
-    for prefix in ["/assetid/", "/rivals-override/"] {
+    for prefix in ["/assetid/", "/rivals-override/", "/assets/", "/asset/"] {
         if let Some(pos) = lower.find(prefix) {
             let rest = &normalized[pos + prefix.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -694,7 +707,10 @@ fn resolve_from_local_cache(
         }
         if e.kind == "redirect" || (300..400).contains(&e.status) {
             redirects.push(i);
-        } else if e.kind != "missing" && !e.url.is_empty() {
+        } else if e.kind != "missing"
+            && !e.url.is_empty()
+            && !e.url.contains("/rivals-override/")
+        {
             by_url.entry(e.url.clone()).or_default().push(i);
             let clean = strip_scheme(&e.url);
             let base = clean.split_once('?').map(|(b, _)| b).unwrap_or(clean);
@@ -868,6 +884,17 @@ fn parallel<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<
 /// Identifies unknown asset IDs locally from `rbx-storage.db` and remotely via AssetDelivery (DoH-pinned),
 /// updating `idmap` without poisoning unresolved IDs. Returns `true` if `idmap` changed.
 pub fn identify(store: &Store, entries: &[Entry], idmap: &mut IdMap, ids: &[u64]) -> bool {
+    let empty_meshes = HashSet::new();
+    identify_with_mesh_targets(store, entries, idmap, ids, &empty_meshes)
+}
+
+pub fn identify_with_mesh_targets(
+    store: &Store,
+    entries: &[Entry],
+    idmap: &mut IdMap,
+    ids: &[u64],
+    mesh_ids: &HashSet<u64>,
+) -> bool {
     let mut cache = Cache::new(store, entries);
     let mut unknown = Vec::new();
     let mut dirty = false;
@@ -907,7 +934,9 @@ pub fn identify(store: &Store, entries: &[Entry], idmap: &mut IdMap, ids: &[u64]
     }
 
     // Step 2: Query public AssetDelivery (direct + batch fallback) for remaining IDs.
-    let fetched = parallel(&still_unknown, |&id| (id, fetch(id, false)));
+    let fetched = parallel(&still_unknown, |&id| {
+        (id, fetch_for_cache(id, false, mesh_ids.contains(&id)))
+    });
     let mut images = Vec::new();
     for (id, result) in fetched {
         if let Ok(Fetched::Body(body)) = result {
@@ -922,7 +951,7 @@ pub fn identify(store: &Store, entries: &[Entry], idmap: &mut IdMap, ids: &[u64]
     }
 
     for ((id, original), result) in parallel(&images, |(id, original)| {
-        ((*id, original.clone()), fetch(*id, true))
+        ((*id, original.clone()), fetch_for_cache(*id, true, false))
     }) {
         match result {
             Ok(Fetched::Body(body)) => {

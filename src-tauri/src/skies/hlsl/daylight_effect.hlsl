@@ -17,7 +17,7 @@
     if (n.y < 0.0)
     {
         float below = saturate(-n.y);
-        col = lerp(horizonSky * 0.88, float3(0.24, 0.34, 0.46), smoothstep(0.0, 0.45, below));
+        col = lerp(horizonSky, float3(0.24, 0.34, 0.46), smoothstep(0.0, 0.50, below));
     }
 
     // Mie forward-scattered afternoon sun & realistic corona glow

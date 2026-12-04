@@ -1,30 +1,36 @@
 <div align="center">
-  <img src="public/assets/aistudio/FlintLogo_82e5b51e.png" alt="Flint Logo" width="88" />
+  <img src="public/assets/flint-logo.png" alt="Flint Logo" width="88" />
   <h1>Flint</h1>
   <p>
-    <strong>Desktop &amp; Web customization toolkit for Roblox RIVALS</strong><br />
+    <strong>Lightweight desktop customization toolkit for Roblox RIVALS</strong><br />
     Animated Skybox Shaders · Arena Textures · Live SFX Replacer · Server Finder · Bounty Charms Snipe
   </p>
   <p>
-    <a href="https://github.com/vanishedpresence/Flint/stargazers">
-      <img src="https://img.shields.io/github/stars/vanishedpresence/Flint?style=for-the-badge&color=18181b&labelColor=27272a" alt="GitHub Stars" />
-    </a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-27272a?style=for-the-badge" alt="Windows 10/11" />
-    <img src="https://img.shields.io/badge/Status-In%20Development-b45309?style=for-the-badge" alt="In Development" />
+    <img src="https://img.shields.io/badge/Status-In%20Development-2563eb?style=for-the-badge" alt="In Development" />
   </p>
 </div>
 
 > **In Development:** Flint is actively being developed, and some features, shaders, or live Roblox asset overrides may not work as expected yet.
 
 <div align="center">
-  <img src="public/assets/aistudio/RobloxScreenShot20261203_193316725_234d41a5.png" alt="Flint in Roblox RIVALS Showcase" width="100%" />
-  <sub>Custom animated nebula skybox and clean arena grid material previewed in Roblox RIVALS.</sub>
+  <img src="public/assets/showcase-nebula.png" alt="Flint Celestial Nebula Skybox in Roblox RIVALS" width="100%" />
+  <sub>Custom animated Celestial Nebula skybox and clean arena grid material previewed in Roblox RIVALS.</sub>
+</div>
+
+<br />
+
+<div align="center">
+  <img src="public/assets/showcase-scribble.png" alt="Flint Alpine Daylight Skybox and Scribble Arena Texture in Roblox RIVALS" width="100%" />
+  <sub>Alpine Daylight shader skybox paired with the seamless Scribble arena texture in-game.</sub>
 </div>
 
 ---
 
 ## Features
 
+- **Lightweight Native Engine**
+  - Fast, minimal-overhead Windows desktop executable (`Flint.exe`) built to run quietly in the system tray and automatically restore vanilla Roblox when closed.
 - **3D RIVALS Arena Preview**
   - Interactive first-person Arena 3D viewport with camera FOV control (`70°–120°`) and forward viewing lock so you can inspect skyboxes and surface textures cleanly before applying.
 - **Skybox Shaders & Custom Skyboxes**
@@ -46,47 +52,6 @@
 
 ---
 
-## Building on Windows (Desktop App)
-
-Flint uses **Tauri v2 (Rust)** + **React / Vite / TypeScript** for the native Windows desktop executable (`Flint.exe`).
-
-### Prerequisites
-- [Node.js](https://nodejs.org/) (v20+)
-- [Rust & Cargo](https://rustup.rs/) (`stable-x86_64-pc-windows-msvc`)
-- Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11)
-
-### Build `.exe`
-Run the automated Windows build script from the repository root:
-
-```bat
-setup_and_build.bat
-```
-
-Or run desktop development mode directly:
-
-```bat
-run_desktop_dev.bat
-```
-
----
-
-## Running Web Preview / Tests
-
-```bash
-npm install
-npm run dev
-```
-
-Run the unit test suite and production check:
-
-```bash
-npx --yes tsx --test src/utils/rivalsLogic.test.ts
-npm run build
-npm run lint
-```
-
----
-
 ## Support the Project
 
-If Flint helps customize your RIVALS setup, leaving a star on **[vanishedpresence/Flint](https://github.com/vanishedpresence/Flint)** helps support continued development!
+If Flint helps customize your RIVALS setup, leaving a star on **[Flint](https://github.com/vanishedpresence/Flint)** helps support continued development!

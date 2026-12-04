@@ -15,7 +15,7 @@
 
     if (n.y < 0.0)
     {
-        col = lerp(horizonCol * 0.65, float3(0.012, 0.006, 0.010), smoothstep(0.0, 0.40, saturate(-n.y)));
+        col = lerp(horizonCol, float3(0.012, 0.006, 0.010), smoothstep(0.0, 0.48, saturate(-n.y)));
     }
 
     float phi = atan2(n.z, n.x);

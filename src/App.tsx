@@ -1049,7 +1049,7 @@ export default function App() {
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
             <img
-              src="/assets/aistudio/FlintLogo_82e5b51e.png"
+              src="/assets/flint-logo.png"
               alt="Flint logo"
               data-testid="flint-header-logo"
               className="h-6 w-6 object-contain select-none pointer-events-none"
@@ -1059,7 +1059,7 @@ export default function App() {
             </h1>
             <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
             <img
-              src="/assets/aistudio/rivals_7d8afe38.png"
+              src="/assets/rivals-mark.png"
               alt="RIVALS mark"
               data-testid="rivals-header-logo"
               className="h-5 w-auto object-contain select-none pointer-events-none"

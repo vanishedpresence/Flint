@@ -15,7 +15,7 @@
 
     if (n.y < 0.0)
     {
-        col = lerp(horSky * 0.65, float3(0.015, 0.010, 0.022), smoothstep(0.0, 0.45, saturate(-n.y)));
+        col = lerp(horSky, float3(0.015, 0.010, 0.022), smoothstep(0.0, 0.50, saturate(-n.y)));
     }
 
     // Eclipse corona at a calm high-forward azimuth

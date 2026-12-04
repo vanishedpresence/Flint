@@ -255,7 +255,7 @@ export function ServersTab({
             <div className="flex flex-wrap items-center gap-3.5">
               <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#0D0D0F] border border-white/[0.12] shrink-0 flex items-center justify-center">
                 <img
-                  src={rivalsMeta?.iconUrl || '/assets/aistudio/rivals_7d8afe38.png'}
+                  src={rivalsMeta?.iconUrl || '/assets/rivals-mark.png'}
                   alt="ROBLOX RIVALS Logo"
                   data-testid="rivals-live-logo"
                   className="w-full h-full object-cover select-none"

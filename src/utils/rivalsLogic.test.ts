@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   computeSkyMovementClock,
   computeCustomFrameIndex,
@@ -558,10 +560,10 @@ test('INITIAL_ARENA_TEXTURES keeps NONE first and includes Roblox Grid, Blurry D
   assert.equal(INITIAL_ARENA_TEXTURES[0]?.name, 'NONE');
 
   const expected: Array<{ id: string; name: string; imageUrl: string }> = [
-    { id: 'roblox-grid', name: 'Roblox Grid', imageUrl: '/assets/aistudio/textt_b9851193.png' },
-    { id: 'blurry-default', name: 'Blurry Default', imageUrl: '/assets/aistudio/blurry_f336e3ae.png' },
-    { id: 'thin-grid', name: 'Thin Grid', imageUrl: '/assets/aistudio/thinG_71c4bcb8.png' },
-    { id: 'scribble', name: 'Scribble', imageUrl: '/assets/aistudio/scribble_2d1a881b.png' },
+    { id: 'roblox-grid', name: 'Roblox Grid', imageUrl: '/assets/tex-roblox-grid.png' },
+    { id: 'blurry-default', name: 'Blurry Default', imageUrl: '/assets/tex-blurry-default.png' },
+    { id: 'thin-grid', name: 'Thin Grid', imageUrl: '/assets/tex-thin-grid.png' },
+    { id: 'scribble', name: 'Scribble', imageUrl: '/assets/tex-scribble.png' },
   ];
 
   for (const spec of expected) {
@@ -589,7 +591,7 @@ test('normalizeToRivalsRaw converts opaque black-on-white and mixed Scribble-sty
   assert.equal(resOpaque[11], 255);
   assert.ok(resOpaque[15] > 110 && resOpaque[15] < 140);
 
-  // Mixed transparent + opaque white fill + opaque black strokes (like scribble_2d1a881b.png)
+  // Mixed transparent + opaque white fill + opaque black strokes (like tex-scribble.png)
   const mixedScribble = new Uint8ClampedArray([
     0, 0, 0, 0,         // transparent background
     255, 255, 255, 255, // opaque white region
@@ -743,7 +745,7 @@ test('deploy manifest uses flint-desktop engine identifier and githubPrompt resp
   assert.equal(FLINT_GITHUB_URL, 'https://github.com/vanishedpresence/Flint');
   assert.equal(
     GITHUB_STAR_SCREENSHOT_URL,
-    '/assets/aistudio/Zrzut_ekranu_2026-12-03_191149_4f19b10d.png',
+    '/assets/github-star-btn.png',
   );
 
   // Blocked before dwell time or before any user interaction
@@ -836,5 +838,62 @@ test('deploy manifest uses flint-desktop engine identifier and githubPrompt resp
   assert.deepEqual(reloaded, completed);
 });
 
+test('skybox shaders have smooth C0/C1 horizon transitions without brightness cutoff steps', () => {
+  const brokenPatterns = [
+    /hor\s*\*\s*0\.92/,
+    /horizonCol\s*\*\s*0\.72/,
+    /horSky\s*\*\s*0\.65/,
+    /warmHorizon\s*\*\s*0\.70/,
+    /horizonCol\s*\*\s*0\.65/,
+    /horizonSky\s*\*\s*0\.88/,
+    /n\.y\s*<\s*0\.02/,
+  ];
 
+  for (const pat of brokenPatterns) {
+    assert.equal(pat.test(SKY_DOME_FRAGMENT_SHADER), false, `GLSL sky shader matches discontinuous pattern ${pat}`);
+  }
 
+  const hlslDir = path.resolve(process.cwd(), 'src-tauri/src/skies/hlsl');
+  const hlslFiles = ['aurora_effect.hlsl', 'dusk_effect.hlsl', 'eclipse_effect.hlsl', 'crimson_effect.hlsl', 'daylight_effect.hlsl'];
+  for (const fname of hlslFiles) {
+    const src = fs.readFileSync(path.join(hlslDir, fname), 'utf8');
+    for (const pat of brokenPatterns) {
+      assert.equal(pat.test(src), false, `HLSL shader ${fname} matches discontinuous pattern ${pat}`);
+    }
+  }
+});
+
+test('assets folder cleanup and README branding requirements hold', () => {
+  const root = process.cwd();
+  assert.equal(fs.existsSync(path.join(root, 'public/assets/aistudio')), false);
+
+  for (const asset of [
+    'flint-logo.png',
+    'flint-icon.png',
+    'rivals-mark.png',
+    'github-star-btn.png',
+    'tex-inverted.png',
+    'tex-roblox-grid.png',
+    'tex-blurry-default.png',
+    'tex-thin-grid.png',
+    'tex-scribble.png',
+    'sfx-osu-hitsound.wav',
+    'sfx-minecraft-hitsound.wav',
+    'showcase-nebula.png',
+    'showcase-scribble.png',
+  ]) {
+    assert.equal(fs.existsSync(path.join(root, 'public/assets', asset)), true, `Missing asset public/assets/${asset}`);
+  }
+
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  assert.equal(/img\.shields\.io\/github\/stars/i.test(readme), false);
+  assert.equal(readme.includes('Status-In%20Development-2563eb') || readme.includes('Status-In_Development-2563eb'), true);
+  assert.equal(readme.includes('Building on Windows'), false);
+  assert.equal(readme.includes('Lightweight'), true);
+  assert.equal(readme.includes('[Flint](https://github.com/vanishedpresence/Flint)'), true);
+  assert.equal(readme.includes('[vanishedpresence/Flint]'), false);
+  assert.equal(readme.includes('public/assets/showcase-nebula.png'), true);
+  assert.equal(readme.includes('public/assets/showcase-scribble.png'), true);
+  assert.equal(/RIVALS Studio/i.test(readme), false);
+  assert.equal(readme.includes('aistudio'), false);
+});

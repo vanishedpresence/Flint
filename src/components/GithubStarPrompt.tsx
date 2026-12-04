@@ -36,7 +36,7 @@ export function GithubStarPrompt({
         <div className="flex items-center gap-2 min-w-0">
           <div className="w-7 h-7 rounded-lg bg-[#0D0D0F] border border-white/[0.1] flex items-center justify-center shrink-0">
             <img
-              src="/assets/aistudio/FlintLogo_82e5b51e.png"
+              src="/assets/flint-logo.png"
               alt="Flint"
               className="w-4 h-4 object-contain"
             />

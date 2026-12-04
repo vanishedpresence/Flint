@@ -186,11 +186,15 @@ pub fn write_verdict(target: &Target, body: &[u8]) -> Verdict {
     // Narrow exception: permit Flint's verified 157-byte degenerate FileMesh v2 for
     // Remove Arms stripping (Mesh -> Empty) and restoring the backed-up original mesh.
     if body == empty_arm_mesh
-        && (target.asset_type == Some(4) || matches!(body_verdict(target.body), Verdict::Mesh))
+        && (matches!(target.asset_type, Some(4 | 40))
+            || matches!(body_verdict(target.body), Verdict::Mesh))
     {
         return Verdict::Clear;
     }
-    if target.body == empty_arm_mesh && matches!(body_verdict(body), Verdict::Mesh) {
+    if target.body == empty_arm_mesh
+        && (matches!(target.asset_type, Some(4 | 40))
+            || matches!(body_verdict(body), Verdict::Mesh))
+    {
         return Verdict::Clear;
     }
 

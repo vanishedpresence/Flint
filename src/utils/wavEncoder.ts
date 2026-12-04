@@ -1,8 +1,8 @@
 import type { SoundPresetId, SoundSlotConfig } from '../types/studio';
 
 export const BUILTIN_SOUND_ASSET_URLS: Partial<Record<SoundPresetId, string>> = {
-  'osu-hitsound': '/assets/aistudio/osu-hitsound_5dfcdd93.wav',
-  'minecraft-hitsound': '/assets/aistudio/minecraft-hitsound_07c94333.wav',
+  'osu-hitsound': '/assets/sfx-osu-hitsound.wav',
+  'minecraft-hitsound': '/assets/sfx-minecraft-hitsound.wav',
 };
 
 export const INITIAL_SOUND_SLOTS: SoundSlotConfig[] = [

@@ -344,15 +344,19 @@ fn install_os_shutdown_hooks(
                 l_param: isize,
             ) -> isize {
                 if msg == WM_QUERYENDSESSION {
-                    trigger_hook_cleanup();
+                    if let Some((dir, _, _, shut)) = HOOK_CTX.get() {
+                        shut.store(true, Ordering::SeqCst);
+                        let _ = fs::remove_file(active_lock_path(dir));
+                    }
                     return 1;
                 }
                 if msg == WM_ENDSESSION {
-                    trigger_hook_cleanup();
                     if w_param != 0 {
+                        trigger_hook_cleanup();
                         if let Some(post_quit) = POST_QUIT.get() {
                             post_quit(0);
                         }
+                        std::process::exit(0);
                     }
                     return 0;
                 }
@@ -1696,7 +1700,9 @@ pub fn run() {
         apply_mutex: tokio::sync::Mutex::new(()),
     };
 
-    let bcs_state = Arc::new(bcs::BcsMonitorState::new());
+    bcs::init_windows_toast_support();
+
+    let bcs_state = Arc::new(bcs::BcsMonitorState::load_or_new(&data_dir));
     let bcs_shutdown = shutdown_flag.clone();
     let watch_shutdown = shutdown_flag.clone();
 
@@ -1910,10 +1916,16 @@ pub fn run() {
 
     app.run(|app_handle, event| {
         match event {
-            RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+            RunEvent::ExitRequested { .. } => {
                 let st = app_handle.state::<EngineState>();
                 st.shutdown_flag.store(true, Ordering::SeqCst);
                 st.cleanup_once();
+            }
+            RunEvent::Exit => {
+                let st = app_handle.state::<EngineState>();
+                st.shutdown_flag.store(true, Ordering::SeqCst);
+                st.cleanup_once();
+                std::process::exit(0);
             }
             _ => {}
         }

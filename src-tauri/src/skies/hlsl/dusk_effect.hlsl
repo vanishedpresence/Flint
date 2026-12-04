@@ -18,7 +18,7 @@
 
     if (n.y < 0.0)
     {
-        col = lerp(warmHorizon * 0.70, float3(0.06, 0.075, 0.13), smoothstep(0.0, 0.35, saturate(-n.y)));
+        col = lerp(warmHorizon, float3(0.06, 0.075, 0.13), smoothstep(0.0, 0.48, saturate(-n.y)));
     }
 
     // Wispy high-altitude cirrus clouds gliding serenely

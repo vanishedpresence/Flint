@@ -5,10 +5,15 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
+#[cfg(windows)]
+use tracing::warn;
 
 pub const RIVALS_PLACE_ID_NUM: u64 = 17625359962;
 pub const RIVALS_UNIVERSE_ID_NUM: u64 = 6035872082;
@@ -126,13 +131,29 @@ pub struct BcsWatchConfig {
     pub muted_usernames: HashSet<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedBcsConfig {
+    pub enabled: bool,
+    #[serde(default)]
+    pub custom_usernames: Vec<String>,
+    #[serde(default)]
+    pub muted_usernames: Vec<String>,
+}
+
 pub struct BcsMonitorState {
     pub identity_cache: Mutex<HashMap<String, CachedIdentity>>,
     pub watch_config: Mutex<BcsWatchConfig>,
+    pub config_path: Option<PathBuf>,
+    pub last_alerted: Mutex<HashMap<String, Instant>>,
 }
 
 impl BcsMonitorState {
     pub fn new() -> Self {
+        Self::with_config_path(None)
+    }
+
+    fn with_config_path(config_path: Option<PathBuf>) -> Self {
         Self {
             identity_cache: Mutex::new(HashMap::new()),
             watch_config: Mutex::new(BcsWatchConfig {
@@ -140,7 +161,77 @@ impl BcsMonitorState {
                 custom_usernames: Vec::new(),
                 muted_usernames: HashSet::new(),
             }),
+            config_path,
+            last_alerted: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn load_or_new(data_dir: &Path) -> Self {
+        let cfg_path = data_dir.join("bcs_config.json");
+        let state = Self::with_config_path(Some(cfg_path.clone()));
+        if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+            if let Ok(parsed) = serde_json::from_str::<PersistedBcsConfig>(&raw) {
+                if let Ok(mut cfg) = state.watch_config.lock() {
+                    cfg.enabled = parsed.enabled;
+                    cfg.custom_usernames = parsed.custom_usernames;
+                    cfg.muted_usernames = parsed
+                        .muted_usernames
+                        .into_iter()
+                        .map(|u| u.trim().to_ascii_lowercase())
+                        .filter(|u| !u.is_empty())
+                        .collect();
+                }
+            }
+        }
+        state
+    }
+
+    fn save_config(&self) {
+        let Some(ref cfg_path) = self.config_path else {
+            return;
+        };
+        let payload = {
+            let Ok(cfg) = self.watch_config.lock() else {
+                return;
+            };
+            PersistedBcsConfig {
+                enabled: cfg.enabled,
+                custom_usernames: cfg.custom_usernames.clone(),
+                muted_usernames: cfg.muted_usernames.iter().cloned().collect(),
+            }
+        };
+        if let Some(parent) = cfg_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&payload) {
+            let tmp = cfg_path.with_extension("json.tmp");
+            if std::fs::write(&tmp, &json).is_ok() {
+                if std::fs::rename(&tmp, cfg_path).is_err() {
+                    let _ = std::fs::write(cfg_path, json);
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
+        }
+    }
+
+    pub fn should_dispatch_toast(&self, username: &str, is_test: bool) -> bool {
+        if is_test {
+            return true;
+        }
+        let key = username.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return true;
+        }
+        let Ok(mut guard) = self.last_alerted.lock() else {
+            return true;
+        };
+        let now = Instant::now();
+        guard.retain(|_, ts| now.duration_since(*ts) < Duration::from_secs(90));
+        if guard.contains_key(&key) {
+            return false;
+        }
+        guard.insert(key, now);
+        true
     }
 }
 
@@ -195,6 +286,269 @@ pub fn handle_bcs_quick_join_cli() -> Option<i32> {
 }
 
 #[cfg(windows)]
+fn encode_wide(s: &str) -> Vec<u16> {
+    let mut wide: Vec<u16> = s.encode_utf16().collect();
+    wide.push(0);
+    wide
+}
+
+/// Registers Flint's explicit Windows AppUserModelID on the process early at startup and warms
+/// the HKCU AppUserModelId + Start Menu shortcut in the background so Action Center delivers toasts
+/// reliably even when Flint is minimized to tray or unfocused.
+pub fn init_windows_toast_support() {
+    #[cfg(windows)]
+    {
+        use libloading::Library;
+        if let Ok(shell32) = unsafe { Library::new("shell32.dll") } {
+            type SetAumidFn = unsafe extern "system" fn(*const u16) -> i32;
+            if let Ok(set_aumid) =
+                unsafe { shell32.get::<SetAumidFn>(b"SetCurrentProcessExplicitAppUserModelID\0") }
+            {
+                let wide = encode_wide(FLINT_TOAST_AUMID);
+                let _ = unsafe { set_aumid(wide.as_ptr()) };
+            }
+            std::mem::forget(shell32);
+        }
+        std::thread::spawn(|| {
+            ensure_windows_toast_registration();
+        });
+    }
+}
+
+/// Runs a hidden PowerShell script under the non-elevated desktop shell (explorer.exe) user token.
+/// Because Flint runs as Administrator (`requireAdministrator`), Windows 10/11 silently blocks native
+/// toast notifications sent directly from an elevated process; spawning the PowerShell notifier with
+/// the interactive desktop shell's Medium-integrity primary token lets Action Center display toasts
+/// normally when Flint is minimized, closed to tray, or in the background.
+#[cfg(windows)]
+fn run_powershell_hidden(ps_script: &str) {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let encoded = encode_powershell_utf16_b64(ps_script);
+    if run_powershell_de_elevated_encoded(&encoded).is_ok() {
+        return;
+    }
+
+    match Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        Ok(out) if !out.status.success() => {
+            let err = String::from_utf8_lossy(&out.stderr);
+            warn!(
+                "Windows toast PowerShell fallback exited with {:?}: {}",
+                out.status.code(),
+                err.trim()
+            );
+        }
+        Err(e) => {
+            warn!("Failed to spawn PowerShell for Windows toast: {}", e);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(windows)]
+fn run_powershell_de_elevated_encoded(encoded_b64: &str) -> Result<(), String> {
+    use libloading::Library;
+    use std::ptr;
+
+    #[repr(C)]
+    struct StartupInfoW {
+        cb: u32,
+        lp_reserved: *const u16,
+        lp_desktop: *const u16,
+        lp_title: *const u16,
+        dw_x: u32,
+        dw_y: u32,
+        dw_x_size: u32,
+        dw_y_size: u32,
+        dw_x_count_chars: u32,
+        dw_y_count_chars: u32,
+        dw_fill_attribute: u32,
+        dw_flags: u32,
+        w_show_window: u16,
+        cb_reserved2: u16,
+        lp_reserved2: *const u8,
+        h_std_input: isize,
+        h_std_output: isize,
+        h_std_error: isize,
+    }
+
+    #[repr(C)]
+    struct ProcessInformation {
+        h_process: isize,
+        h_thread: isize,
+        dw_process_id: u32,
+        dw_thread_id: u32,
+    }
+
+    type GetShellWindowFn = unsafe extern "system" fn() -> isize;
+    type GetWindowThreadProcessIdFn = unsafe extern "system" fn(isize, *mut u32) -> u32;
+    type OpenProcessFn = unsafe extern "system" fn(u32, i32, u32) -> isize;
+    type CloseHandleFn = unsafe extern "system" fn(isize) -> i32;
+    type WaitForSingleObjectFn = unsafe extern "system" fn(isize, u32) -> u32;
+    type GetExitCodeProcessFn = unsafe extern "system" fn(isize, *mut u32) -> i32;
+    type OpenProcessTokenFn = unsafe extern "system" fn(isize, u32, *mut isize) -> i32;
+    type DuplicateTokenExFn =
+        unsafe extern "system" fn(isize, u32, *const u8, i32, i32, *mut isize) -> i32;
+    type CreateProcessWithTokenWFn = unsafe extern "system" fn(
+        isize,
+        u32,
+        *const u16,
+        *mut u16,
+        u32,
+        *const u8,
+        *const u16,
+        *const StartupInfoW,
+        *mut ProcessInformation,
+    ) -> i32;
+
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const TOKEN_DUPLICATE: u32 = 0x0002;
+    const TOKEN_QUERY: u32 = 0x0008;
+    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+    const SECURITY_IMPERSONATION: i32 = 2;
+    const TOKEN_PRIMARY: i32 = 1;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const STARTF_USESHOWWINDOW: u32 = 0x0000_0001;
+
+    let user32 = unsafe { Library::new("user32.dll") }.map_err(|e| e.to_string())?;
+    let kernel32 = unsafe { Library::new("kernel32.dll") }.map_err(|e| e.to_string())?;
+    let advapi32 = unsafe { Library::new("advapi32.dll") }.map_err(|e| e.to_string())?;
+
+    unsafe {
+        let get_shell_window = user32
+            .get::<GetShellWindowFn>(b"GetShellWindow\0")
+            .map_err(|e| e.to_string())?;
+        let get_pid = user32
+            .get::<GetWindowThreadProcessIdFn>(b"GetWindowThreadProcessId\0")
+            .map_err(|e| e.to_string())?;
+        let open_process = kernel32
+            .get::<OpenProcessFn>(b"OpenProcess\0")
+            .map_err(|e| e.to_string())?;
+        let close_handle = kernel32
+            .get::<CloseHandleFn>(b"CloseHandle\0")
+            .map_err(|e| e.to_string())?;
+        let wait_single = kernel32
+            .get::<WaitForSingleObjectFn>(b"WaitForSingleObject\0")
+            .map_err(|e| e.to_string())?;
+        let get_exit_code = kernel32
+            .get::<GetExitCodeProcessFn>(b"GetExitCodeProcess\0")
+            .map_err(|e| e.to_string())?;
+        let open_token = advapi32
+            .get::<OpenProcessTokenFn>(b"OpenProcessToken\0")
+            .map_err(|e| e.to_string())?;
+        let dup_token = advapi32
+            .get::<DuplicateTokenExFn>(b"DuplicateTokenEx\0")
+            .map_err(|e| e.to_string())?;
+        let create_proc_tok = advapi32
+            .get::<CreateProcessWithTokenWFn>(b"CreateProcessWithTokenW\0")
+            .map_err(|e| e.to_string())?;
+
+        let hwnd = get_shell_window();
+        if hwnd == 0 {
+            return Err("No active desktop shell window".to_string());
+        }
+        let mut shell_pid: u32 = 0;
+        get_pid(hwnd, &mut shell_pid);
+        if shell_pid == 0 {
+            return Err("Shell PID is 0".to_string());
+        }
+
+        let h_proc = open_process(PROCESS_QUERY_LIMITED_INFORMATION, 0, shell_pid);
+        if h_proc == 0 {
+            return Err("OpenProcess failed on shell".to_string());
+        }
+
+        let mut h_tok: isize = 0;
+        let ok_tok = open_token(h_proc, TOKEN_DUPLICATE | TOKEN_QUERY, &mut h_tok);
+        close_handle(h_proc);
+        if ok_tok == 0 || h_tok == 0 {
+            return Err("OpenProcessToken failed on shell".to_string());
+        }
+
+        let mut h_primary: isize = 0;
+        let ok_dup = dup_token(
+            h_tok,
+            MAXIMUM_ALLOWED,
+            ptr::null(),
+            SECURITY_IMPERSONATION,
+            TOKEN_PRIMARY,
+            &mut h_primary,
+        );
+        close_handle(h_tok);
+        if ok_dup == 0 || h_primary == 0 {
+            return Err("DuplicateTokenEx failed".to_string());
+        }
+
+        let sys_root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let ps_path = sys_root
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        let ps_app_wide = encode_wide(&ps_path.display().to_string());
+        let cmd_str = format!(
+            "\"{}\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {}",
+            ps_path.display(),
+            encoded_b64
+        );
+        let mut cmd_wide = encode_wide(&cmd_str);
+        let desktop_wide = encode_wide(r"winsta0\default");
+
+        let mut si = std::mem::zeroed::<StartupInfoW>();
+        si.cb = std::mem::size_of::<StartupInfoW>() as u32;
+        si.lp_desktop = desktop_wide.as_ptr();
+        si.dw_flags = STARTF_USESHOWWINDOW;
+        si.w_show_window = 0;
+
+        let mut pi = std::mem::zeroed::<ProcessInformation>();
+        let ok_spawn = create_proc_tok(
+            h_primary,
+            0,
+            ps_app_wide.as_ptr(),
+            cmd_wide.as_mut_ptr(),
+            CREATE_NO_WINDOW,
+            ptr::null(),
+            ptr::null(),
+            &si,
+            &mut pi,
+        );
+        close_handle(h_primary);
+
+        if ok_spawn == 0 {
+            return Err("CreateProcessWithTokenW failed".to_string());
+        }
+
+        let _ = wait_single(pi.h_process, 10_000);
+        let mut exit_code: u32 = 0;
+        let _ = get_exit_code(pi.h_process, &mut exit_code);
+        close_handle(pi.h_thread);
+        close_handle(pi.h_process);
+
+        if exit_code != 0 {
+            warn!("De-elevated PowerShell toast exited with code {}", exit_code);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
 fn ensure_windows_toast_registration() {
     static REGISTERED: OnceLock<()> = OnceLock::new();
     REGISTERED.get_or_init(|| {
@@ -206,6 +560,13 @@ fn ensure_windows_toast_registration() {
             return;
         };
         let exe_str = exe.display().to_string();
+
+        // Persist Flint's toast icon PNG under LocalAppData for Action Center IconUri
+        let data_dir = crate::cache::flint_data_dir();
+        let _ = std::fs::create_dir_all(&data_dir);
+        let icon_path = data_dir.join("flint_toast_icon.png");
+        let _ = std::fs::write(&icon_path, include_bytes!("../icons/icon.png"));
+        let icon_str = icon_path.display().to_string();
 
         // Register unpackaged AppUserModelId for Windows native Action Center / Toast notifications
         let aumid_key = format!(r"HKCU\Software\Classes\AppUserModelId\{}", FLINT_TOAST_AUMID);
@@ -219,6 +580,21 @@ fn ensure_windows_toast_registration() {
                 "REG_SZ",
                 "/d",
                 "Flint",
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+
+        let _ = Command::new("reg.exe")
+            .args([
+                "add",
+                &aumid_key,
+                "/v",
+                "IconUri",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &icon_str,
                 "/f",
             ])
             .creation_flags(CREATE_NO_WINDOW)
@@ -284,6 +660,95 @@ fn ensure_windows_toast_registration() {
             ])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
+
+        // Create/update a Start Menu .lnk shortcut tagged with PKEY_AppUserModel_ID = Flint.Desktop
+        // so Windows 10/11 Action Center recognizes Flint even when minimized or hidden to tray.
+        let marker_path = data_dir.join("toast_lnk_v2.txt");
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            let lnk_path = PathBuf::from(appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs")
+                .join("Flint.lnk");
+            let needs_lnk = !lnk_path.exists()
+                || std::fs::read_to_string(&marker_path)
+                    .map(|s| s.trim() != exe_str)
+                    .unwrap_or(true);
+            if needs_lnk {
+                let exe_b64 = BASE64.encode(exe_str.as_bytes());
+                let lnk_b64 = BASE64.encode(lnk_path.display().to_string().as_bytes());
+                let ps_lnk = format!(
+                    r#"
+$ErrorActionPreference = 'Stop'
+$exe = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{exe_b64}'))
+$lnk = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{lnk_b64}'))
+$dir = [System.IO.Path]::GetDirectoryName($lnk)
+if (-not (Test-Path $dir)) {{ New-Item -ItemType Directory -Path $dir -Force | Out-Null }}
+$ws = New-Object -ComObject WScript.Shell
+$sc = $ws.CreateShortcut($lnk)
+$sc.TargetPath = $exe
+$sc.WorkingDirectory = [System.IO.Path]::GetDirectoryName($exe)
+$sc.IconLocation = "$exe,0"
+$sc.Save()
+
+Add-Type -Language CSharp -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+public static class FlintToastShortcut {{
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IPropertyStore {{
+        int GetCount(out uint cProps);
+        int GetAt(uint iProp, out PROPERTYKEY pkey);
+        int GetValue(ref PROPERTYKEY pkey, IntPtr pv);
+        int SetValue(ref PROPERTYKEY pkey, ref PROPVARIANT pv);
+        int Commit();
+    }}
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    public struct PROPERTYKEY {{
+        public Guid fmtid;
+        public uint pid;
+        public PROPERTYKEY(Guid id, uint p) {{ fmtid = id; pid = p; }}
+    }}
+    [StructLayout(LayoutKind.Explicit)]
+    public struct PROPVARIANT {{
+        [FieldOffset(0)] public ushort vt;
+        [FieldOffset(8)] public IntPtr ptr;
+        [FieldOffset(16)] public ulong pad;
+    }}
+    public static void SetAppId(string linkPath, string appId) {{
+        var t = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
+        var link = Activator.CreateInstance(t);
+        var pf = (IPersistFile)link;
+        pf.Load(linkPath, 2);
+        var ps = (IPropertyStore)link;
+        var pk = new PROPERTYKEY(new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5);
+        var pv = new PROPVARIANT();
+        pv.vt = 31;
+        pv.ptr = Marshal.StringToCoTaskMemUni(appId);
+        try {{
+            Marshal.ThrowExceptionForHR(ps.SetValue(ref pk, ref pv));
+            Marshal.ThrowExceptionForHR(ps.Commit());
+            pf.Save(linkPath, true);
+        }} finally {{
+            Marshal.FreeCoTaskMem(pv.ptr);
+        }}
+    }}
+}}
+"@
+[FlintToastShortcut]::SetAppId($lnk, '{aumid}')
+"#,
+                    exe_b64 = exe_b64,
+                    lnk_b64 = lnk_b64,
+                    aumid = FLINT_TOAST_AUMID
+                );
+                run_powershell_hidden(&ps_lnk);
+                if lnk_path.exists() {
+                    let _ = std::fs::write(&marker_path, &exe_str);
+                }
+            }
+        }
     });
 }
 
@@ -346,10 +811,6 @@ fn encode_powershell_utf16_b64(script: &str) -> String {
 pub fn dispatch_windows_native_toast(alert: &BcsNotificationItem) {
     let alert_cloned = alert.clone();
     std::thread::spawn(move || {
-        use std::os::windows::process::CommandExt;
-        use std::process::Command;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
         ensure_windows_toast_registration();
 
         let protocol_uri = match alert_cloned
@@ -395,42 +856,45 @@ pub fn dispatch_windows_native_toast(alert: &BcsNotificationItem) {
             body = xml_escape(&body),
             avatar = avatar_tag
         );
+        let xml_payload_no_img = format!(
+            "<toast duration=\"short\" activationType=\"protocol\" launch=\"{uri}\"><visual><binding template=\"ToastGeneric\"><text>{title}</text><text>{body}</text></binding></visual><actions><action content=\"Quick Join\" arguments=\"{uri}\" activationType=\"protocol\"/></actions></toast>",
+            uri = xml_escape(&protocol_uri),
+            title = xml_escape(&title),
+            body = xml_escape(&body)
+        );
 
         let xml_b64 = BASE64.encode(xml_payload.as_bytes());
+        let xml_noimg_b64 = BASE64.encode(xml_payload_no_img.as_bytes());
         let ps_script = format!(
             r#"
 $ErrorActionPreference = 'Stop'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime] | Out-Null
 $xmlStr = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{xml_b64}'))
-$doc = New-Object Windows.Data.Xml.Dom.XmlDocument
-$doc.LoadXml($xmlStr)
-$toast = [Windows.UI.Notifications.ToastNotification]::new($doc)
-$toast.ExpirationTime = [System.DateTimeOffset]::Now.AddSeconds(7)
+$xmlNoImg = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{xml_noimg_b64}'))
+function Show-ToastXml([string]$rawXml, [string]$aumid) {{
+  $doc = New-Object Windows.Data.Xml.Dom.XmlDocument
+  $doc.LoadXml($rawXml)
+  $t = [Windows.UI.Notifications.ToastNotification]::new($doc)
+  $t.ExpirationTime = [System.DateTimeOffset]::Now.AddSeconds(7)
+  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($aumid).Show($t)
+}}
 try {{
-  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{aumid}').Show($toast)
+  Show-ToastXml $xmlStr '{aumid}'
 }} catch {{
-  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\WindowsPowerShell\v1.0\powershell.exe').Show($toast)
+  try {{
+    Show-ToastXml $xmlNoImg '{aumid}'
+  }} catch {{
+    Show-ToastXml $xmlNoImg '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\WindowsPowerShell\v1.0\powershell.exe'
+  }}
 }}
 "#,
             xml_b64 = xml_b64,
+            xml_noimg_b64 = xml_noimg_b64,
             aumid = FLINT_TOAST_AUMID
         );
 
-        let encoded = encode_powershell_utf16_b64(&ps_script);
-        let _ = Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+        run_powershell_hidden(&ps_script);
     });
 }
 
@@ -848,9 +1312,12 @@ pub async fn bcs_quick_join(
 #[tauri::command]
 pub fn show_bcs_windows_notification(
     alert: BcsNotificationItem,
+    state: State<'_, Arc<BcsMonitorState>>,
     _app: AppHandle,
 ) -> Result<(), String> {
-    dispatch_windows_native_toast(&alert);
+    if state.should_dispatch_toast(&alert.username, alert.is_test.unwrap_or(false)) {
+        dispatch_windows_native_toast(&alert);
+    }
     Ok(())
 }
 
@@ -867,19 +1334,22 @@ pub fn update_bcs_watch_config(
         cfg.muted_usernames = muted_usernames
             .into_iter()
             .map(|u| u.trim().to_ascii_lowercase())
+            .filter(|u| !u.is_empty())
             .collect();
     }
+    state.save_config();
     Ok(())
 }
 
-/// Spawns background BCS watcher so native Windows toast notifications fire even when minimized to tray.
+/// Spawns background BCS watcher so native Windows toast notifications fire even when minimized to tray or unfocused.
 pub fn spawn_bcs_watcher(app: AppHandle, state: Arc<BcsMonitorState>, shutdown: Arc<AtomicBool>) {
     tauri::async_runtime::spawn(async move {
         let mut prev_statuses: HashMap<String, String> = HashMap::new();
         let mut initialized = false;
 
         loop {
-            for _ in 0..25 {
+            let wait_secs = if initialized { 20 } else { 3 };
+            for _ in 0..wait_secs {
                 if shutdown.load(Ordering::Relaxed) {
                     return;
                 }
@@ -912,7 +1382,7 @@ pub fn spawn_bcs_watcher(app: AppHandle, state: Arc<BcsMonitorState>, shutdown: 
             }
 
             let mut next_statuses: HashMap<String, String> = HashMap::new();
-            let mut newest_alert: Option<BcsNotificationItem> = None;
+            let mut alerts_to_send: Vec<BcsNotificationItem> = Vec::new();
 
             for c in &res.creators {
                 let key = c.username.to_ascii_lowercase();
@@ -921,8 +1391,8 @@ pub fn spawn_bcs_watcher(app: AppHandle, state: Arc<BcsMonitorState>, shutdown: 
                     let was_in_rivals = prev_statuses
                         .get(&key)
                         .is_some_and(|s| s == "in_rivals");
-                    if !was_in_rivals && !muted.contains(&key) && newest_alert.is_none() {
-                        newest_alert = Some(BcsNotificationItem {
+                    if !was_in_rivals && !muted.contains(&key) && alerts_to_send.len() < 3 {
+                        alerts_to_send.push(BcsNotificationItem {
                             id: format!("bg-{}-{}", key, chrono_iso_now()),
                             charm_name: c.charm_name.clone(),
                             username: c.username.clone(),
@@ -945,8 +1415,10 @@ pub fn spawn_bcs_watcher(app: AppHandle, state: Arc<BcsMonitorState>, shutdown: 
             if shutdown.load(Ordering::Relaxed) {
                 return;
             }
-            if let Some(alert) = newest_alert {
-                dispatch_windows_native_toast(&alert);
+            for alert in alerts_to_send {
+                if state.should_dispatch_toast(&alert.username, false) {
+                    dispatch_windows_native_toast(&alert);
+                }
                 if let Some(main_win) = app.get_webview_window("main") {
                     if let Ok(json) = serde_json::to_string(&alert) {
                         let script = format!(

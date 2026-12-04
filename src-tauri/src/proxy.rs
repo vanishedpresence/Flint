@@ -197,14 +197,18 @@ impl ProxyState {
                 continue;
             }
             if rule.mode == "strip_mesh" || rule.category == "arms" {
-                for asset_id in &rule.replace_ids {
-                    id_map.insert(asset_id.clone(), AssetPayload::StripMesh);
+                for raw_id in &rule.replace_ids {
+                    if let Some(asset_id) = normalize_asset_id(raw_id) {
+                        id_map.insert(asset_id, AssetPayload::StripMesh);
+                    }
                 }
                 continue;
             }
             if rule.mode == "strip" {
-                for asset_id in &rule.replace_ids {
-                    id_map.insert(asset_id.clone(), AssetPayload::StripAudio);
+                for raw_id in &rule.replace_ids {
+                    if let Some(asset_id) = normalize_asset_id(raw_id) {
+                        id_map.insert(asset_id, AssetPayload::StripAudio);
+                    }
                 }
                 continue;
             }
@@ -215,15 +219,17 @@ impl ProxyState {
             }
 
             if rule.local_files.len() > 1 && rule.local_files.len() == rule.replace_ids.len() {
-                for (asset_id, rel) in rule.replace_ids.iter().zip(rule.local_files.iter()) {
-                    if let Ok(bytes) = fs::read(base_dir.join(rel)) {
-                        id_map.insert(
-                            asset_id.clone(),
-                            AssetPayload::Static {
-                                bytes: Arc::new(bytes),
-                                content_type: content_type_for_file(rel),
-                            },
-                        );
+                for (raw_id, rel) in rule.replace_ids.iter().zip(rule.local_files.iter()) {
+                    if let Some(asset_id) = normalize_asset_id(raw_id) {
+                        if let Ok(bytes) = fs::read(base_dir.join(rel)) {
+                            id_map.insert(
+                                asset_id,
+                                AssetPayload::Static {
+                                    bytes: Arc::new(bytes),
+                                    content_type: content_type_for_file(rel),
+                                },
+                            );
+                        }
                     }
                 }
                 continue;
@@ -237,8 +243,10 @@ impl ProxyState {
                             bytes: Arc::new(bytes),
                             content_type: content_type_for_file(first_file),
                         };
-                        for asset_id in &rule.replace_ids {
-                            id_map.insert(asset_id.clone(), payload.clone());
+                        for raw_id in &rule.replace_ids {
+                            if let Some(asset_id) = normalize_asset_id(raw_id) {
+                                id_map.insert(asset_id, payload.clone());
+                            }
                         }
                     }
                     Err(err) => {
@@ -378,20 +386,34 @@ pub fn ensure_tls_acceptor(cert_dir: &Path) -> Result<(TlsAcceptor, PathBuf, Str
     Ok((TlsAcceptor::from(Arc::new(server_config)), ca_pem_path, ca_pem))
 }
 
+fn normalize_asset_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let stripped = if let Some(idx) = trimmed.to_ascii_lowercase().find("rbxassetid://") {
+        &trimmed[idx + "rbxassetid://".len()..]
+    } else {
+        trimmed
+    };
+    let digits: String = stripped
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    if digits.is_empty() {
+        None
+    } else {
+        Some(digits)
+    }
+}
+
 fn extract_asset_id(uri: &str) -> Option<String> {
     let lower = uri.to_ascii_lowercase();
-    if let Some(pos) = lower.find("/rivals-override/") {
-        let rest = &uri[pos + "/rivals-override/".len()..];
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if !digits.is_empty() {
-            return Some(digits);
-        }
-    }
-    if let Some(pos) = lower.find("/assetid/") {
-        let rest = &uri[pos + "/assetid/".len()..];
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if !digits.is_empty() {
-            return Some(digits);
+    for prefix in ["/rivals-override/", "/assetid/", "/assets/", "/asset/"] {
+        if let Some(pos) = lower.find(prefix) {
+            let rest = &uri[pos + prefix.len()..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() {
+                return Some(digits);
+            }
         }
     }
     // Parse exact query parameters (`?id=` / `&id=` / `?assetId=`), NEVER matching `placeid=`!
@@ -421,7 +443,10 @@ fn is_json_asset_locator_request(uri_str: &str, accept_hdr: Option<&str>) -> boo
     if path.starts_with("/rivals-override/") {
         return false;
     }
-    if path.starts_with("/v2/asset") || path.starts_with("/v1/assetid/") {
+    if path.starts_with("/v2/asset")
+        || path.starts_with("/v1/assetid/")
+        || path.starts_with("/v2/assetid/")
+    {
         return true;
     }
     accept_hdr
@@ -491,6 +516,7 @@ fn parse_byte_range(range_header: Option<&str>, total_len: usize) -> Option<(usi
 fn build_payload_response(
     raw_bytes: &[u8],
     content_type: &str,
+    asset_id: &str,
     asset_type_id: Option<&str>,
     is_head: bool,
     range_header: Option<&str>,
@@ -504,6 +530,7 @@ fn build_payload_response(
             .header("Accept-Ranges", "bytes")
             .header("Content-Range", format!("bytes {}-{}/{}", start, end, total))
             .header("Content-Length", slice.len().to_string())
+            .header("roblox-assetid", asset_id)
             .header("Cache-Control", "no-store");
         if let Some(tid) = asset_type_id {
             builder = builder.header("roblox-assettypeid", tid);
@@ -521,6 +548,7 @@ fn build_payload_response(
         .header("Content-Type", content_type)
         .header("Accept-Ranges", "bytes")
         .header("Content-Length", total.to_string())
+        .header("roblox-assetid", asset_id)
         .header("Cache-Control", "no-store");
     if let Some(tid) = asset_type_id {
         builder = builder.header("roblox-assettypeid", tid);
@@ -597,6 +625,7 @@ fn serve_override_payload(
                         return build_payload_response(
                             &ktx2_bytes,
                             "application/octet-stream",
+                            asset_id,
                             Some("1"),
                             is_head,
                             range_header,
@@ -615,7 +644,14 @@ fn serve_override_payload(
             } else {
                 None
             };
-            build_payload_response(&bytes, content_type, asset_type_id, is_head, range_header)
+            build_payload_response(
+                &bytes,
+                content_type,
+                asset_id,
+                asset_type_id,
+                is_head,
+                range_header,
+            )
         }
         AssetPayload::AnimatedSky(animator) => {
             if let Some(frame) = animator.current_frame_bytes() {
@@ -628,6 +664,7 @@ fn serve_override_payload(
                             return build_payload_response(
                                 &ktx2_bytes,
                                 "application/octet-stream",
+                                asset_id,
                                 Some("1"),
                                 is_head,
                                 range_header,
@@ -638,6 +675,7 @@ fn serve_override_payload(
                 return build_payload_response(
                     frame,
                     "image/png",
+                    asset_id,
                     Some("1"),
                     is_head,
                     range_header,
@@ -651,7 +689,7 @@ fn serve_override_payload(
         AssetPayload::StripAudio => {
             info!("Serving silent WAV strip for Roblox Audio Asset ID {}", asset_id);
             let wav = silent_wav_bytes();
-            build_payload_response(wav, "audio/wav", Some("3"), is_head, range_header)
+            build_payload_response(wav, "audio/wav", asset_id, Some("3"), is_head, range_header)
         }
         AssetPayload::StripMesh => {
             info!(
@@ -662,6 +700,7 @@ fn serve_override_payload(
             build_payload_response(
                 mesh,
                 "application/octet-stream",
+                asset_id,
                 Some("4"),
                 is_head,
                 range_header,
@@ -674,7 +713,7 @@ fn extract_id_from_value(v: &Value) -> Option<String> {
     if let Some(n) = v.as_u64() {
         Some(n.to_string())
     } else {
-        v.as_str().map(|s| s.to_string())
+        v.as_str().and_then(normalize_asset_id)
     }
 }
 
@@ -711,8 +750,13 @@ fn extract_item_asset_id(item: &Value) -> Option<String> {
 fn inspect_batch_requests(
     req_json: &Value,
     id_map: &HashMap<String, AssetPayload>,
-) -> HashMap<String, (String, bool, AssetKind)> {
+) -> (
+    HashMap<String, (String, bool, AssetKind)>,
+    HashMap<usize, (String, bool, AssetKind)>,
+    usize,
+) {
     let mut matches = HashMap::new();
+    let mut by_idx = HashMap::new();
     let items_opt = if let Some(arr) = req_json.as_array() {
         Some(arr)
     } else {
@@ -722,9 +766,10 @@ fn inspect_batch_requests(
             .or_else(|| req_json.get("data").and_then(|v| v.as_array()))
     };
     let Some(items) = items_opt else {
-        return matches;
+        return (matches, by_idx, 0);
     };
 
+    let total_count = items.len();
     for (idx, item) in items.iter().enumerate() {
         let Some(aid) = extract_item_asset_id(item) else {
             continue;
@@ -732,15 +777,60 @@ fn inspect_batch_requests(
         if let Some(payload) = id_map.get(&aid) {
             let req_id = item
                 .get("requestId")
-                .and_then(extract_id_from_value)
+                .and_then(|v| {
+                    if let Some(n) = v.as_u64() {
+                        Some(n.to_string())
+                    } else {
+                        v.as_str().map(|s| s.to_string())
+                    }
+                })
                 .unwrap_or_else(|| idx.to_string());
             let kind = payload.kind();
             let item_str = item.to_string().to_ascii_lowercase();
             let is_ktx2 = kind == AssetKind::Image && item_str.contains("ktx2");
-            matches.insert(req_id, (aid, is_ktx2, kind));
+            matches.insert(req_id, (aid.clone(), is_ktx2, kind));
+            by_idx.insert(idx, (aid, is_ktx2, kind));
         }
     }
-    matches
+    (matches, by_idx, total_count)
+}
+
+fn synthesize_batch_response(
+    batch_matches: &HashMap<String, (String, bool, AssetKind)>,
+) -> Option<Vec<u8>> {
+    let synth: Vec<Value> = batch_matches
+        .iter()
+        .map(|(req_id, (aid, is_ktx2, kind))| {
+            let use_ktx2 = *kind == AssetKind::Image && *is_ktx2;
+            let url = if use_ktx2 {
+                format!(
+                    "https://assetdelivery.roblox.com/rivals-override/{}?ktx2=1",
+                    aid
+                )
+            } else {
+                format!("https://assetdelivery.roblox.com/rivals-override/{}", aid)
+            };
+            let fmt = match kind {
+                AssetKind::Audio | AssetKind::Mesh => "Source",
+                AssetKind::Image => {
+                    if use_ktx2 {
+                        "ktx2"
+                    } else {
+                        "png"
+                    }
+                }
+            };
+            serde_json::json!({
+                "requestId": req_id,
+                "location": url,
+                "locations": [{
+                    "assetFormat": fmt,
+                    "location": url
+                }]
+            })
+        })
+        .collect();
+    serde_json::to_vec(&synth).ok()
 }
 
 fn rewrite_batch_entry(
@@ -948,11 +1038,16 @@ async fn handle_request(
 
     let is_batch = method == Method::POST && uri_str.to_ascii_lowercase().contains("/assets/batch");
     let mut batch_matches: HashMap<String, (String, bool, AssetKind)> = HashMap::new();
+    let mut batch_by_idx: HashMap<usize, (String, bool, AssetKind)> = HashMap::new();
+    let mut batch_total_count = 0usize;
     if is_batch && !body_bytes.is_empty() {
         let decoded_req = decompress_body(&body_bytes, req_encoding.as_deref());
         if let Ok(json_req) = serde_json::from_slice::<Value>(&decoded_req) {
             let guard = state.id_map.read().await;
-            batch_matches = inspect_batch_requests(&json_req, &guard);
+            let (m, idx_map, total) = inspect_batch_requests(&json_req, &guard);
+            batch_matches = m;
+            batch_by_idx = idx_map;
+            batch_total_count = total;
         }
     }
 
@@ -998,17 +1093,28 @@ async fn handle_request(
                 if let Ok(mut val) = serde_json::from_slice::<Value>(&decoded_resp) {
                     let id_guard = state.id_map.read().await;
                     let mut process_entries = |arr: &mut Vec<Value>| {
+                        let same_len = batch_total_count > 0 && arr.len() == batch_total_count;
                         for (idx, entry) in arr.iter_mut().enumerate() {
-                            let req_id = entry
-                                .get("requestId")
-                                .and_then(extract_id_from_value)
-                                .unwrap_or_else(|| idx.to_string());
-                            if let Some((aid, is_ktx2, kind)) = batch_matches.get(&req_id) {
+                            let req_id_opt = entry.get("requestId").and_then(|v| {
+                                if let Some(n) = v.as_u64() {
+                                    Some(n.to_string())
+                                } else {
+                                    v.as_str().map(|s| s.to_string())
+                                }
+                            });
+                            if let Some((aid, is_ktx2, kind)) =
+                                req_id_opt.as_deref().and_then(|rid| batch_matches.get(rid))
+                            {
                                 rewrite_batch_entry(entry, aid, *is_ktx2, *kind);
                                 rewrote_json = true;
                             } else if let Some(aid) = extract_item_asset_id(entry) {
                                 if let Some(payload) = id_guard.get(&aid) {
                                     rewrite_batch_entry(entry, &aid, false, payload.kind());
+                                    rewrote_json = true;
+                                }
+                            } else if same_len {
+                                if let Some((aid, is_ktx2, kind)) = batch_by_idx.get(&idx) {
+                                    rewrite_batch_entry(entry, aid, *is_ktx2, *kind);
                                     rewrote_json = true;
                                 }
                             }
@@ -1028,9 +1134,24 @@ async fn handle_request(
                         }
                     }
                 }
+
+                // If upstream rejected private SFX/meshes (401/403/error object) without returning a batch array,
+                // synthesize a clean 200 OK locator array pointing to our local overrides.
+                if !rewrote_json {
+                    if let Some(json_bytes) = synthesize_batch_response(&batch_matches) {
+                        return Ok(Response::builder()
+                            .status(StatusCode::OK)
+                            .header("Content-Type", "application/json")
+                            .header("Content-Length", json_bytes.len().to_string())
+                            .header("Cache-Control", "no-store")
+                            .body(Full::new(Bytes::from(json_bytes)))
+                            .unwrap());
+                    }
+                }
             }
 
-            let mut out = Response::builder().status(status);
+            let out_status = if rewrote_json { StatusCode::OK } else { status };
+            let mut out = Response::builder().status(out_status);
             for (name, val) in &resp_headers {
                 let lower = name.as_str().to_ascii_lowercase();
                 if lower == "transfer-encoding" || lower == "connection" {
@@ -1058,42 +1179,12 @@ async fn handle_request(
         }
         Err(err) => {
             if is_batch && !batch_matches.is_empty() {
-                let synth: Vec<Value> = batch_matches
-                    .iter()
-                    .map(|(req_id, (aid, is_ktx2, kind))| {
-                        let use_ktx2 = *kind == AssetKind::Image && *is_ktx2;
-                        let url = if use_ktx2 {
-                            format!(
-                                "https://assetdelivery.roblox.com/rivals-override/{}?ktx2=1",
-                                aid
-                            )
-                        } else {
-                            format!("https://assetdelivery.roblox.com/rivals-override/{}", aid)
-                        };
-                        let fmt = match kind {
-                            AssetKind::Audio | AssetKind::Mesh => "Source",
-                            AssetKind::Image => {
-                                if use_ktx2 {
-                                    "ktx2"
-                                } else {
-                                    "png"
-                                }
-                            }
-                        };
-                        serde_json::json!({
-                            "requestId": req_id,
-                            "location": url,
-                            "locations": [{
-                                "assetFormat": fmt,
-                                "location": url
-                            }]
-                        })
-                    })
-                    .collect();
-                if let Ok(json_bytes) = serde_json::to_vec(&synth) {
+                if let Some(json_bytes) = synthesize_batch_response(&batch_matches) {
                     return Ok(Response::builder()
                         .status(StatusCode::OK)
                         .header("Content-Type", "application/json")
+                        .header("Content-Length", json_bytes.len().to_string())
+                        .header("Cache-Control", "no-store")
                         .body(Full::new(Bytes::from(json_bytes)))
                         .unwrap());
                 }

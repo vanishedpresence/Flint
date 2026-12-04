@@ -1,5 +1,5 @@
 export const FLINT_GITHUB_URL = 'https://github.com/vanishedpresence/Flint';
-export const GITHUB_STAR_SCREENSHOT_URL = '/assets/aistudio/Zrzut_ekranu_2026-12-03_191149_4f19b10d.png';
+export const GITHUB_STAR_SCREENSHOT_URL = '/assets/github-star-btn.png';
 export const GITHUB_PROMPT_STORAGE_KEY = 'flint_github_star_prompt_v1';
 export const GITHUB_PROMPT_DWELL_MS = 12_000;
 export const GITHUB_PROMPT_SNOOZE_MS = 48 * 60 * 60 * 1000; // 48 hours

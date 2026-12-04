@@ -22,7 +22,7 @@
     if (n.y < 0.0)
     {
         float below = saturate(-n.y);
-        night = lerp(horizonCol * 0.72, float3(0.008, 0.015, 0.032), smoothstep(0.0, 0.45, below));
+        night = lerp(horizonCol, float3(0.008, 0.015, 0.032), smoothstep(0.0, 0.50, below));
     }
 
     float3 light = float3(0.0, 0.0, 0.0);
@@ -68,11 +68,8 @@
     light = 1.0 - exp(-light * 1.48);
 
     // Subtle boreal airglow reflection below the horizon
-    if (n.y < 0.02)
-    {
-        float reflMask = exp(-max(-n.y, 0.0) * 7.0);
-        night += float3(0.04, 0.24, 0.20) * reflMask * 0.45;
-    }
+    float reflMask = exp(-abs(n.y) * 8.5) * smoothstep(0.08, -0.05, n.y);
+    night += float3(0.04, 0.24, 0.20) * reflMask * 0.45;
 
     float3 sky = (rgb * DIM) + (night * (1.0 - DIM));
 
