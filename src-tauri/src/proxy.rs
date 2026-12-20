@@ -1785,7 +1785,7 @@ mod tests {
             "assets": [
                 {
                     "requestId": "0",
-                    "asset": { "assetId": 12307734932 },
+                    "asset": { "assetId": 12307734932u64 },
                     "version": { "stable": {} }
                 },
                 {
