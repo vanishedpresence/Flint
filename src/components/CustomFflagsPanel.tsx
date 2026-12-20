@@ -201,23 +201,23 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
   return (
     <section
       aria-labelledby="custom-fflags-heading"
-      className="rounded-xl bg-[#161618] border border-white/[0.08] p-5 space-y-4"
+      className="fl-panel p-5 space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 id="custom-fflags-heading" className="text-sm font-semibold text-white">
-              Custom FFlags (LIVE EDITING)
+          <div className="flex items-center gap-2.5">
+            <h2 id="custom-fflags-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+              Custom FFlags (Live Editing)
             </h2>
             {config.enabled && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-mono text-emerald-300">
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono tabular-nums text-[#5ce0a0]">
                 <CheckCircle2 className="w-3 h-3" />
-                Live ({activeCount})
+                Live · {activeCount}
               </span>
             )}
           </div>
-          <p className="text-xs text-zinc-400 mt-1">
-            Syncs <span className="font-mono text-zinc-300">ClientAppSettings.json</span> &amp; reloads live every 2s via <span className="font-mono text-zinc-300">DFIntSecondsBetweenDynamicVariableReloading=2</span>.
+          <p className="text-xs text-[var(--fl-muted)] mt-1">
+            Syncs <span className="font-mono text-[var(--fl-text-secondary)]">ClientAppSettings.json</span> and reloads every 2s via <span className="font-mono text-[var(--fl-text-secondary)]">DFIntSecondsBetweenDynamicVariableReloading=2</span>.
           </p>
         </div>
 
@@ -227,20 +227,20 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
           onClick={handleToggleMaster}
           className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             config.enabled
-              ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white'
-              : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-200'
+              ? 'bg-[#5ce0a0]/[0.14] hover:bg-[#5ce0a0]/[0.22] border-[#5ce0a0]/35 text-[#9eecc5]'
+              : 'bg-[#e6b450]/[0.1] hover:bg-[#e6b450]/[0.16] border-[#e6b450]/30 text-[#f0cf88]'
           }`}
         >
-          {!config.enabled && <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />}
+          {!config.enabled && <AlertTriangle className="w-3.5 h-3.5 text-[#e6b450]" />}
           {config.enabled ? 'Disable Custom FFlags' : 'Enable Custom FFlags'}
         </button>
       </div>
 
-      {/* Prominent Yellow Fleasion-Style Risk Warning */}
-      <div className="flex items-start gap-3 rounded-lg bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-xs text-amber-200">
-        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+      {/* Subtle amber safety notice */}
+      <div className="flex items-start gap-2.5 rounded-lg bg-[#e6b450]/[0.06] border border-[#e6b450]/20 px-3.5 py-2.5 text-xs text-[#e8cf97]">
+        <AlertTriangle className="w-4 h-4 text-[#e6b450] shrink-0 mt-0.5" />
         <p className="leading-relaxed">
-          <strong className="font-semibold text-amber-100">Account Safety Warning:</strong>{' '}
+          <strong className="font-semibold text-[#f5e1b5]">Account Safety Warning:</strong>{' '}
           Non-allowlisted FastFlags are no longer permitted by Roblox and may lead to account moderation or bans. Disabled by default — use at your own risk. Flint is not responsible for any bans or restrictions resulting from custom FastFlags.
         </p>
       </div>
@@ -249,13 +249,13 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
         <div className="space-y-3 pt-1">
           {/* Quick Presets */}
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-zinc-400 mr-1">Quick Presets:</span>
+            <span className="text-[var(--fl-muted)] mr-1">Quick Presets:</span>
             {QUICK_FFLAG_PRESETS.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
                 onClick={() => handleApplyPreset(preset.key, preset.value)}
-                className="px-2.5 py-1 rounded-md bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+                className="fl-btn-secondary px-2.5 py-1 text-xs cursor-pointer"
               >
                 {preset.label}
               </button>
@@ -265,13 +265,13 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
           {/* Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[var(--fl-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search FFlags by name or value..."
-                className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] pl-8 pr-3 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+                className="fl-input w-full pl-8 pr-3 py-1.5 text-xs font-mono"
               />
             </div>
 
@@ -286,24 +286,24 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+                className="fl-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs cursor-pointer"
               >
-                <Upload className="w-3.5 h-3.5 text-zinc-300" />
+                <Upload className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
                 Import JSON
               </button>
               <button
                 type="button"
                 onClick={handleExportJson}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 cursor-pointer"
+                className="fl-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-zinc-400" />
+                <Download className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
                 Export JSON
               </button>
               {allFlagRows.length > 0 && (
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-red-950/60 border border-white/[0.08] text-xs font-medium text-zinc-300 hover:text-red-200 cursor-pointer"
+                  className="fl-btn-ghost inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs hover:text-rose-300 hover:border-rose-400/30 hover:bg-rose-500/10 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Clear All
@@ -313,7 +313,7 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
           </div>
 
           {importError && (
-            <div className="text-xs text-red-300 bg-red-950/40 border border-red-500/30 rounded-lg px-3 py-2">
+            <div className="text-xs text-rose-200 bg-rose-500/10 border border-rose-400/25 rounded-lg px-3 py-2">
               {importError}
             </div>
           )}
@@ -325,7 +325,7 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
               value={newKey}
               onChange={(e) => setNewKey(e.target.value)}
               placeholder="Flag Name (e.g. DFIntTaskSchedulerTargetFps)"
-              className="sm:col-span-6 rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+              className="fl-input sm:col-span-6 px-3 py-1.5 text-xs font-mono"
             />
             <input
               type="text"
@@ -335,12 +335,12 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
                 if (e.key === 'Enter') handleAddFlag();
               }}
               placeholder="Value (True / False / 240)"
-              className="sm:col-span-4 rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+              className="fl-input sm:col-span-4 px-3 py-1.5 text-xs font-mono"
             />
             <button
               type="button"
               onClick={handleAddFlag}
-              className="sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 cursor-pointer"
+              className="fl-btn-primary sm:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Flag
@@ -348,29 +348,29 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
           </div>
 
           {/* Live Flag List */}
-          <div className="rounded-lg border border-white/[0.08] bg-[#0D0D0F] divide-y divide-white/[0.06] max-h-64 overflow-y-auto">
+          <div className="border-t border-[var(--fl-rim)] divide-y divide-[var(--fl-rim)] max-h-64 overflow-y-auto">
             {allFlagRows.length === 0 ? (
-              <div className="px-4 py-6 text-center text-xs font-mono text-zinc-500">
+              <div className="px-4 py-6 text-center text-xs font-mono text-[var(--fl-muted)]">
                 No custom FFlags configured yet. Add a flag above or import JSON.
               </div>
             ) : (
               allFlagRows.map((row) => (
                 <div
                   key={row.key}
-                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 py-2 px-1 text-xs hover:bg-[rgba(220,230,255,0.025)] transition-colors"
                 >
                   <button
                     type="button"
                     onClick={() => handleToggleRow(row.key, row.active, row.value)}
-                    className={`px-2 py-0.5 rounded font-mono text-[11px] font-medium cursor-pointer shrink-0 ${
+                    className={`px-2 py-0.5 rounded font-mono text-[11px] font-medium cursor-pointer shrink-0 border transition-colors ${
                       row.active
-                        ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                        : 'bg-[#1E1E22] text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)]'
+                        : 'bg-transparent border-[var(--fl-rim)] text-[var(--fl-muted)] hover:text-[var(--fl-text-secondary)]'
                     }`}
                   >
                     {row.active ? 'ON' : 'OFF'}
                   </button>
-                  <span className="font-mono text-zinc-200 truncate flex-1 min-w-[160px]">
+                  <span className="font-mono text-[var(--fl-text)] truncate flex-1 min-w-[160px]">
                     {row.key}
                   </span>
                   <input
@@ -378,13 +378,13 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
                     value={row.value}
                     aria-label={`Value for ${row.key}`}
                     onChange={(e) => handleUpdateFlagValue(row.key, row.active, e.target.value)}
-                    className="w-36 rounded bg-[#161618] border border-white/[0.1] px-2.5 py-1 text-xs font-mono text-zinc-100 focus:outline-none focus:border-zinc-400"
+                    className="fl-input w-36 px-2.5 py-1 text-xs font-mono"
                   />
                   <button
                     type="button"
                     aria-label={`Remove ${row.key}`}
                     onClick={() => handleRemoveRow(row.key)}
-                    className="p-1 rounded hover:bg-red-950/60 text-zinc-400 hover:text-red-300 cursor-pointer shrink-0"
+                    className="p-1.5 rounded-md hover:bg-rose-500/15 text-[var(--fl-muted)] hover:text-rose-300 cursor-pointer shrink-0 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -394,30 +394,30 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
           </div>
         </div>
       ) : (
-        <div className="rounded-lg bg-[#0D0D0F] border border-white/[0.06] px-4 py-3 text-xs text-zinc-400">
-          Custom FFlags (LIVE EDITING) is currently <span className="text-zinc-200 font-medium">disabled</span>. Click <span className="text-amber-300 font-medium">Enable Custom FFlags</span> above after reviewing the 10-second risk disclosure to inject live flags.
+        <div className="border-t border-[var(--fl-rim)] pt-3 text-xs text-[var(--fl-muted)]">
+          Custom FFlags (Live Editing) is currently <span className="text-[var(--fl-text)] font-medium">disabled</span>. Click <span className="text-[#f0cf88] font-medium">Enable Custom FFlags</span> above after reviewing the 10-second risk disclosure to inject live flags.
         </div>
       )}
 
-      {/* Fleasion-Style 10-Second Locked Risk Warning Dialog */}
+      {/* 10-Second Locked Risk Warning Dialog */}
       {warningOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="custom-fflag-warning-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#06070b]/80 backdrop-blur-sm p-4"
         >
-          <div className="w-full max-w-md rounded-xl bg-[#161618] border border-amber-500/40 p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md rounded-xl bg-[#141620] border border-[var(--fl-rim-strong)] p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
-                  <AlertTriangle className="w-5 h-5 text-amber-400" />
+                <div className="w-9 h-9 rounded-lg bg-[#e6b450]/[0.12] border border-[#e6b450]/30 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4.5 h-4.5 text-[#e6b450]" />
                 </div>
                 <div>
-                  <h3 id="custom-fflag-warning-title" className="text-base font-semibold text-white">
+                  <h3 id="custom-fflag-warning-title" className="text-base font-semibold text-[var(--fl-text)]">
                     Custom FFlags Risk Warning
                   </h3>
-                  <p className="text-xs text-amber-300 mt-0.5">
+                  <p className="text-xs text-[#f0cf88] mt-0.5">
                     Read carefully before continuing
                   </p>
                 </div>
@@ -426,26 +426,26 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
                 type="button"
                 aria-label="Close warning dialog"
                 onClick={() => setWarningOpen(false)}
-                className="p-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] text-zinc-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--fl-muted)] hover:text-[var(--fl-text)] hover:bg-[rgba(220,230,255,0.06)] transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-lg bg-[#0D0D0F] border border-amber-500/25 p-3.5 text-xs text-zinc-200 space-y-2 leading-relaxed">
+            <div className="rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] p-3.5 text-xs text-[var(--fl-text-secondary)] space-y-2 leading-relaxed">
               <p>
-                Roblox restricts non-allowlisted FastFlags and actively monitors client configuration changes. Using custom FFlags (including live editing via ClientSettings proxy) can result in <strong className="text-amber-300 font-semibold">account warnings, suspensions, or permanent bans</strong>.
+                Roblox restricts non-allowlisted FastFlags and actively monitors client configuration changes. Using custom FFlags (including live editing via ClientSettings proxy) can result in <strong className="text-[#f0cf88] font-semibold">account warnings, suspensions, or permanent bans</strong>.
               </p>
-              <p className="text-zinc-300">
-                By enabling <strong className="text-white">Custom FFlags (LIVE EDITING)</strong>, you acknowledge these risks and agree that <strong className="text-white">Flint accepts zero responsibility or liability</strong> for any account actions.
+              <p>
+                By enabling <strong className="text-[var(--fl-text)]">Custom FFlags (LIVE EDITING)</strong>, you acknowledge these risks and agree that <strong className="text-[var(--fl-text)]">Flint accepts zero responsibility or liability</strong> for any account actions.
               </p>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-1">
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setWarningOpen(false)}
-                className="px-3.5 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-200 cursor-pointer"
+                className="fl-btn-secondary px-3.5 py-2 text-xs cursor-pointer"
               >
                 Cancel
               </button>
@@ -456,8 +456,8 @@ export function CustomFflagsPanel({ config, onChange }: CustomFflagsPanelProps) 
                 onClick={handleAcceptWarning}
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   countdown > 0
-                    ? 'bg-zinc-800 border border-white/[0.08] text-zinc-400 cursor-not-allowed'
-                    : 'bg-amber-500 hover:bg-amber-400 text-zinc-950 cursor-pointer'
+                    ? 'bg-[var(--fl-raised)] border border-[var(--fl-rim)] text-[var(--fl-muted)] cursor-not-allowed'
+                    : 'bg-[#e6b450] hover:bg-[#efc367] text-[#1a1306] cursor-pointer'
                 }`}
               >
                 {countdown > 0 && <Lock className="w-3.5 h-3.5" />}

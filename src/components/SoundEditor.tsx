@@ -74,10 +74,10 @@ export function SoundEditor({
 
     const w = canvas.width;
     const h = canvas.height;
-    ctx.fillStyle = '#09090B';
+    ctx.fillStyle = '#090a0f';
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+    ctx.strokeStyle = 'rgba(220,230,255,0.07)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
@@ -89,7 +89,7 @@ export function SoundEditor({
     ctx.stroke();
 
     if (isNone || activeSlot.presetId === 'silent') {
-      ctx.fillStyle = 'rgba(161,161,170,0.75)';
+      ctx.fillStyle = 'rgba(124,132,153,0.85)';
       ctx.font = '12px JetBrains Mono, monospace';
       ctx.fillText(
         activeSlot.presetId === 'silent' && activeSlot.enabled
@@ -112,7 +112,7 @@ export function SoundEditor({
         peak = Math.max(peak, Math.abs(processedSamples[start + j]));
       }
       const barH = Math.max(2, peak * (h * 0.82));
-      ctx.fillStyle = isPlaying ? '#ffffff' : '#d4d4d8';
+      ctx.fillStyle = isPlaying ? '#a1c3ff' : 'rgba(138, 180, 255, 0.72)';
       ctx.fillRect(i * barW + 1, (h - barH) / 2, Math.max(2, barW - 2), barH);
     }
   }, [processedSamples, isNone, activeSlot.enabled, activeSlot.presetId, isPlaying]);
@@ -313,21 +313,21 @@ export function SoundEditor({
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Left: Sound Slots & DSP Controls */}
       <div className="lg:col-span-5 flex flex-col gap-4">
-        <section aria-labelledby="sound-slots-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4">
-          <h2 id="sound-slots-heading" className="text-sm font-semibold text-white mb-3">
-            RIVALS Audio Slots
+        <section aria-labelledby="sound-slots-heading" className="fl-panel p-4">
+          <h2 id="sound-slots-heading" className="text-sm font-semibold text-[var(--fl-text)] mb-3">
+            Audio Slots
           </h2>
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {sounds.map((slot) => {
               const selected = slot.id === activeSlot.id;
               const slotActive = slot.enabled && slot.presetId !== 'none';
               return (
                 <div
                   key={slot.id}
-                  className={`flex items-center justify-between gap-2 rounded-lg p-3 border transition-colors ${
+                  className={`flex items-center justify-between gap-2 rounded-lg p-2.5 border transition-colors ${
                     selected
-                      ? 'bg-white/[0.08] border-zinc-300'
-                      : 'bg-[#0D0D0F] border-white/[0.08] hover:border-white/[0.2]'
+                      ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)]'
+                      : 'bg-[var(--fl-well)] border-[var(--fl-rim)] hover:border-[var(--fl-rim-strong)]'
                   }`}
                 >
                   <button
@@ -335,8 +335,10 @@ export function SoundEditor({
                     onClick={() => setSelectedId(slot.id)}
                     className="flex-1 text-left min-w-0 cursor-pointer"
                   >
-                    <div className="text-xs font-semibold text-zinc-100 truncate">{slot.label}</div>
-                    <div className="text-[11px] font-mono tabular-nums text-zinc-400 truncate">
+                    <div className={`text-xs font-medium truncate ${selected ? 'text-[var(--fl-accent)]' : 'text-[var(--fl-text)]'}`}>
+                      {slot.label}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums text-[var(--fl-muted)] truncate mt-0.5">
                       ID {slot.targetAssetIds.join(', ')} · {slot.customName || presetDisplay(slot.presetId)}
                     </div>
                   </button>
@@ -344,14 +346,12 @@ export function SoundEditor({
                     type="button"
                     aria-label={`${slotActive ? 'Disable' : 'Enable'} ${slot.label}`}
                     onClick={() => handleToggleSlot(slot)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      slotActive
-                        ? 'bg-zinc-100 text-zinc-950 font-semibold'
-                        : 'bg-[#1E1E22] text-zinc-400 hover:text-zinc-100'
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      slotActive ? 'fl-btn-primary' : 'fl-btn-secondary text-[var(--fl-muted)]'
                     }`}
                   >
                     {slotActive ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-                    {slotActive ? 'Active' : 'NONE'}
+                    {slotActive ? 'On' : 'Off'}
                   </button>
                 </div>
               );
@@ -359,10 +359,10 @@ export function SoundEditor({
           </div>
         </section>
 
-        <section aria-labelledby="sound-dsp-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 id="sound-dsp-heading" className="text-sm font-semibold text-white">
-              Sound Preset and DSP
+        <section aria-labelledby="sound-dsp-heading" className="fl-panel p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 id="sound-dsp-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+              Preset &amp; DSP
             </h2>
             <div>
               <input
@@ -375,21 +375,21 @@ export function SoundEditor({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 fl-btn-secondary text-xs cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Upload className="w-3.5 h-3.5 text-zinc-300" />
+                <Upload className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
                 Upload Audio
               </button>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="sound-source-input" className="block text-[11px] text-zinc-400">
-              Import by Roblox Asset ID or Direct Link (GitHub / WAV / OGG / MP3)
+            <label htmlFor="sound-source-input" className="block text-[11px] text-[var(--fl-muted)]">
+              Import by Roblox Asset ID or direct audio link
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <Link2 className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Link2 className="w-3.5 h-3.5 text-[var(--fl-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="sound-source-input"
                   data-testid="sound-source-input"
@@ -402,7 +402,7 @@ export function SoundEditor({
                     }
                   }}
                   placeholder="rbxassetid://123456 or https://github.com/..."
-                  className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] pl-8 pr-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400"
+                  className="w-full fl-input pl-8 pr-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <button
@@ -410,7 +410,7 @@ export function SoundEditor({
                 data-testid="sound-source-import-btn"
                 disabled={importingSource}
                 onClick={handleImportFromSource}
-                className="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 fl-btn-secondary disabled:opacity-50 text-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {importingSource ? 'Loading...' : 'Import'}
               </button>
@@ -419,7 +419,7 @@ export function SoundEditor({
               <p
                 data-testid="sound-source-feedback"
                 className={`text-[11px] font-mono ${
-                  importFeedback.ok ? 'text-zinc-300' : 'text-amber-300'
+                  importFeedback.ok ? 'text-[var(--fl-text-secondary)]' : 'text-[#e6b450]'
                 }`}
               >
                 {importFeedback.text}
@@ -439,8 +439,8 @@ export function SoundEditor({
                   onClick={() => handleSelectPreset(nonePreset.id)}
                   className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer ${
                     noneActive
-                      ? 'bg-white/[0.08] border-zinc-300 text-zinc-100'
-                      : 'bg-[#0D0D0F] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]'
+                      ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)]'
+                      : 'bg-[var(--fl-well)] border-[var(--fl-rim)] text-[var(--fl-text-secondary)] hover:border-[var(--fl-rim-strong)] hover:text-[var(--fl-text)]'
                   }`}
                 >
                   {nonePreset.label}
@@ -448,7 +448,7 @@ export function SoundEditor({
               );
             })()}
 
-            {/* User uploaded custom presets with Rename & Delete */}
+            {/* User uploaded custom presets */}
             {customPresets.map((cp) => {
               const active = activeSlot.enabled && activeSlot.customName === cp.name;
               const isEditing = editingPresetId === cp.id;
@@ -457,8 +457,8 @@ export function SoundEditor({
                   key={cp.id}
                   className={`px-2 py-1.5 rounded-lg border transition-colors flex items-center justify-between gap-1 ${
                     active
-                      ? 'bg-white/[0.08] border-zinc-300 text-zinc-100'
-                      : 'bg-[#0D0D0F] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]'
+                      ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)]'
+                      : 'bg-[var(--fl-well)] border-[var(--fl-rim)] text-[var(--fl-text-secondary)] hover:border-[var(--fl-rim-strong)]'
                   }`}
                 >
                   {isEditing ? (
@@ -477,7 +477,7 @@ export function SoundEditor({
                           }
                         }}
                         autoFocus
-                        className="w-full min-w-0 rounded bg-[#0D0D0F] border border-zinc-400 px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                        className="w-full min-w-0 fl-input px-1.5 py-0.5 text-xs"
                       />
                       <button
                         type="button"
@@ -486,7 +486,7 @@ export function SoundEditor({
                           onRenameCustomPreset(cp.id, editDraft);
                           setEditingPresetId(null);
                         }}
-                        className="p-0.5 rounded bg-zinc-100 hover:bg-white text-zinc-950 cursor-pointer shrink-0"
+                        className="p-0.5 fl-btn-primary cursor-pointer shrink-0"
                       >
                         <Check className="w-3 h-3" />
                       </button>
@@ -494,7 +494,7 @@ export function SoundEditor({
                         type="button"
                         aria-label={`Cancel renaming ${cp.name}`}
                         onClick={() => setEditingPresetId(null)}
-                        className="p-0.5 rounded bg-[#1E1E22] text-zinc-300 cursor-pointer shrink-0"
+                        className="p-0.5 fl-btn-secondary cursor-pointer shrink-0"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -517,7 +517,7 @@ export function SoundEditor({
                             setEditingPresetId(cp.id);
                             setEditDraft(cp.name);
                           }}
-                          className="p-1 rounded hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                          className="p-1 rounded hover:bg-white/[0.06] text-[var(--fl-muted)] hover:text-[var(--fl-text)] cursor-pointer"
                         >
                           <Pencil className="w-3 h-3" />
                         </button>
@@ -526,7 +526,7 @@ export function SoundEditor({
                           aria-label={`Delete ${cp.name}`}
                           title="Delete custom sound"
                           onClick={() => onDeleteCustomPreset(cp.id)}
-                          className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-300 cursor-pointer"
+                          className="p-1 rounded hover:bg-red-500/15 text-[var(--fl-muted)] hover:text-red-300 cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
                         </button>
@@ -547,8 +547,8 @@ export function SoundEditor({
                   onClick={() => handleSelectPreset(preset.id)}
                   className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-white/[0.08] border-zinc-300 text-zinc-100'
-                      : 'bg-[#0D0D0F] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]'
+                      ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)]'
+                      : 'bg-[var(--fl-well)] border-[var(--fl-rim)] text-[var(--fl-text-secondary)] hover:border-[var(--fl-rim-strong)] hover:text-[var(--fl-text)]'
                   }`}
                 >
                   {preset.label}
@@ -557,11 +557,11 @@ export function SoundEditor({
             })}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[var(--fl-rim)]">
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="snd-pitch" className="text-zinc-400">Pitch Shift</label>
-                <span className="font-mono tabular-nums text-zinc-200">{activeSlot.pitch.toFixed(2)}x</span>
+                <label htmlFor="snd-pitch" className="text-[var(--fl-text-secondary)]">Pitch Shift</label>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{activeSlot.pitch.toFixed(2)}x</span>
               </div>
               <input
                 id="snd-pitch"
@@ -572,14 +572,14 @@ export function SoundEditor({
                 disabled={isNone}
                 value={activeSlot.pitch}
                 onChange={(e) => onUpdateSound(activeSlot.id, { pitch: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="snd-gain" className="text-zinc-400">Output Gain</label>
-                <span className="font-mono tabular-nums text-zinc-200">{Math.round(activeSlot.gain * 100)}%</span>
+                <label htmlFor="snd-gain" className="text-[var(--fl-text-secondary)]">Output Gain</label>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{Math.round(activeSlot.gain * 100)}%</span>
               </div>
               <input
                 id="snd-gain"
@@ -590,14 +590,14 @@ export function SoundEditor({
                 disabled={isNone}
                 value={activeSlot.gain}
                 onChange={(e) => onUpdateSound(activeSlot.id, { gain: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="snd-trim-start" className="text-zinc-400">Trim Start</label>
-                <span className="font-mono tabular-nums text-zinc-200">{Math.round(activeSlot.trimStart * 100)}%</span>
+                <label htmlFor="snd-trim-start" className="text-[var(--fl-text-secondary)]">Trim Start</label>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{Math.round(activeSlot.trimStart * 100)}%</span>
               </div>
               <input
                 id="snd-trim-start"
@@ -612,14 +612,14 @@ export function SoundEditor({
                     trimStart: Math.min(Number(e.target.value), activeSlot.trimEnd - 0.05),
                   })
                 }
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </div>
 
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <label htmlFor="snd-trim-end" className="text-zinc-400">Trim End</label>
-                <span className="font-mono tabular-nums text-zinc-200">{Math.round(activeSlot.trimEnd * 100)}%</span>
+                <label htmlFor="snd-trim-end" className="text-[var(--fl-text-secondary)]">Trim End</label>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{Math.round(activeSlot.trimEnd * 100)}%</span>
               </div>
               <input
                 id="snd-trim-end"
@@ -634,14 +634,14 @@ export function SoundEditor({
                     trimEnd: Math.max(Number(e.target.value), activeSlot.trimStart + 0.05),
                   })
                 }
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </div>
           </div>
 
-          <div className="pt-2 border-t border-white/[0.08] space-y-1.5">
-            <label htmlFor="snd-target-id" className="block text-xs font-medium text-zinc-300">
-              Target Roblox Sound Asset IDs (comma-separated)
+          <div className="pt-3 border-t border-[var(--fl-rim)] space-y-1.5">
+            <label htmlFor="snd-target-id" className="block text-xs font-medium text-[var(--fl-text-secondary)]">
+              Target Roblox Sound Asset IDs
             </label>
             <input
               id="snd-target-id"
@@ -655,20 +655,20 @@ export function SoundEditor({
                     .filter(Boolean),
                 })
               }
-              className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-zinc-400"
+              className="w-full fl-input px-3 py-1.5 text-xs font-mono"
             />
           </div>
         </section>
       </div>
 
       {/* Right: Real-Time Audio Waveform Monitor */}
-      <div className="lg:col-span-7 rounded-xl bg-[#161618] border border-white/[0.08] p-5 flex flex-col gap-4">
+      <div className="lg:col-span-7 fl-panel p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-white">
-              Real-Time Audio Monitor: {activeSlot.label}
+            <h2 className="text-base font-semibold text-[var(--fl-text)]">
+              Waveform · {activeSlot.label}
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-[var(--fl-muted)] mt-0.5">
               {activeSlot.description}
             </p>
           </div>
@@ -677,7 +677,7 @@ export function SoundEditor({
               type="button"
               onClick={handlePlayPreview}
               disabled={isNone || activeSlot.presetId === 'silent'}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-40 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-2 px-3.5 py-2 fl-btn-primary disabled:opacity-40 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <Play className="w-3.5 h-3.5" />
               Play Preview
@@ -686,15 +686,15 @@ export function SoundEditor({
               type="button"
               onClick={handleExportWav}
               disabled={isNone}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] disabled:opacity-40 border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 fl-btn-secondary disabled:opacity-40 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
               Export WAV
             </button>
           </div>
         </div>
 
-        <div className="rounded-xl overflow-hidden border border-white/[0.1] bg-[#09090B]">
+        <div className="rounded-xl overflow-hidden border border-[var(--fl-rim)] bg-[var(--fl-well)]">
           <canvas
             ref={waveformCanvasRef}
             data-testid="sound-waveform-canvas"
@@ -704,26 +704,26 @@ export function SoundEditor({
           />
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 border-t border-white/[0.08]">
-          <div className="pt-2">
-            <div className="text-xs text-zinc-400">Target Asset IDs</div>
-            <div className="text-xs font-mono tabular-nums font-semibold text-zinc-100 mt-1 truncate">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-[var(--fl-rim)]">
+          <div>
+            <div className="text-[11px] text-[var(--fl-muted)]">Target Asset IDs</div>
+            <div className="text-xs font-mono tabular-nums font-medium text-[var(--fl-text)] mt-1 truncate">
               {activeSlot.targetAssetIds.join(', ')}
             </div>
           </div>
-          <div className="pt-2">
-            <div className="text-xs text-zinc-400">Duration</div>
-            <div className="text-xs font-mono tabular-nums font-semibold text-zinc-100 mt-1">
+          <div>
+            <div className="text-[11px] text-[var(--fl-muted)]">Duration</div>
+            <div className="text-xs font-mono tabular-nums font-medium text-[var(--fl-text)] mt-1">
               {isNone ? 'NONE' : `${durationMs} ms`}
             </div>
           </div>
-          <div className="pt-2">
-            <div className="text-xs text-zinc-400">Sample Rate</div>
-            <div className="text-xs font-mono tabular-nums font-semibold text-zinc-100 mt-1">{activeSlot.sampleRate} Hz</div>
+          <div>
+            <div className="text-[11px] text-[var(--fl-muted)]">Sample Rate</div>
+            <div className="text-xs font-mono tabular-nums font-medium text-[var(--fl-text)] mt-1">{activeSlot.sampleRate} Hz</div>
           </div>
-          <div className="pt-2">
-            <div className="text-xs text-zinc-400">Format</div>
-            <div className="text-xs font-mono tabular-nums font-semibold text-zinc-100 mt-1">PCM 16-bit WAV</div>
+          <div>
+            <div className="text-[11px] text-[var(--fl-muted)]">Format</div>
+            <div className="text-xs font-mono tabular-nums font-medium text-[var(--fl-text)] mt-1">PCM 16-bit WAV</div>
           </div>
         </div>
       </div>

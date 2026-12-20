@@ -193,14 +193,14 @@ export function SkyboxEditor({
       </div>
 
       {/* Right: Curated Sky Presets + Playback Controls */}
-      <div className="xl:col-span-5 flex flex-col gap-3.5">
-        <section aria-labelledby="sky-shaders-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-3">
+      <div className="xl:col-span-5 flex flex-col gap-4">
+        <section aria-labelledby="sky-shaders-heading" className="fl-panel p-4 space-y-3.5">
           <div>
-            <h2 id="sky-shaders-heading" className="text-sm font-semibold text-white">
-              Skybox Overwrite (All Roblox Skies)
+            <h2 id="sky-shaders-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+              Skybox Overwrite
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Compiles to D3D11 HLSL and replaces every Roblox skybox, or set NONE to keep vanilla skies.
+            <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+              Compiles to D3D11 HLSL and replaces every Roblox skybox, or keep NONE for vanilla.
             </p>
           </div>
 
@@ -215,31 +215,31 @@ export function SkyboxEditor({
                   key={preset.id}
                   type="button"
                   onClick={() => onSelectPreset(preset)}
-                  className={`group text-left rounded-lg border p-2.5 transition-colors cursor-pointer ${
+                  className={`group text-left rounded-lg border p-2 transition-colors cursor-pointer ${
                     selected
-                      ? 'border-zinc-300 bg-white/[0.08]'
-                      : 'border-white/[0.08] bg-[#0D0D0F] hover:border-white/[0.2]'
+                      ? 'border-[var(--fl-accent-rim)] bg-[var(--fl-accent-soft)]'
+                      : 'border-[var(--fl-rim)] bg-[var(--fl-well)] hover:border-[var(--fl-rim-strong)]'
                   }`}
                 >
                   <div
-                    className="h-7 w-full rounded-md mb-1.5 border border-white/[0.1]"
+                    className="h-7 w-full rounded-md mb-1.5 border border-white/[0.08]"
                     style={{
                       background:
                         preset.source === 'none'
-                          ? 'repeating-linear-gradient(135deg, #0d0d0f, #0d0d0f 6px, #1e1e22 6px, #1e1e22 12px)'
+                          ? 'repeating-linear-gradient(135deg, #0b0d13, #0b0d13 6px, #1a1d29 6px, #1a1d29 12px)'
                           : `linear-gradient(135deg, ${preset.palette[0]} 0%, ${preset.palette[1]} 55%, ${preset.palette[2]} 100%)`,
                     }}
                   />
                   <div className="flex items-center justify-between gap-1">
-                    <span className="text-xs font-semibold text-zinc-100 truncate">
+                    <span className={`text-xs font-medium truncate ${selected ? 'text-[var(--fl-accent)]' : 'text-[var(--fl-text)]'}`}>
                       {preset.name}
                     </span>
                     {preset.recommended && (
-                      <Sparkles className="w-3 h-3 text-amber-300 shrink-0" aria-label="Recommended preset" />
+                      <Sparkles className="w-3 h-3 text-[#e6b450] shrink-0" aria-label="Recommended preset" />
                     )}
                   </div>
-                  <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
-                    {preset.source === 'none' ? 'Vanilla Roblox' : `${preset.fps} FPS · Shader`}
+                  <div className="text-[11px] font-mono text-[var(--fl-muted)] mt-0.5 truncate">
+                    {preset.source === 'none' ? 'Vanilla' : `${preset.fps} FPS · Shader`}
                   </div>
                 </button>
               );
@@ -248,14 +248,14 @@ export function SkyboxEditor({
         </section>
 
         {/* Playback Controls */}
-        <section aria-labelledby="sky-params-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-3.5">
+        <section aria-labelledby="sky-params-heading" className="fl-panel p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 id="sky-params-heading" className="text-sm font-semibold text-white">
-                Skybox Animation
+              <h3 id="sky-params-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+                Animation
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Plays smoothly forward from start to end and loops continuously.
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+                Loops smoothly in-game and in the preview viewport.
               </p>
             </div>
             <button
@@ -265,21 +265,19 @@ export function SkyboxEditor({
               aria-label="Animate Skybox"
               disabled={isNone}
               onClick={() => onUpdateSkybox({ animated: !skybox.animated })}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
-                skybox.animated && !isNone
-                  ? 'bg-zinc-100 border-zinc-100 text-zinc-950'
-                  : 'bg-[#0D0D0F] border-white/[0.1] text-zinc-300 hover:border-white/[0.25]'
+              className={`px-3 py-1.5 text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-40 ${
+                skybox.animated && !isNone ? 'fl-btn-primary' : 'fl-btn-secondary'
               }`}
             >
               Animate Skybox: {skybox.animated ? 'On' : 'Off'}
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-xs pt-1 border-t border-white/[0.08]">
-            <label className="space-y-1 pt-1 col-span-2">
-              <div className="flex justify-between text-zinc-400">
+          <div className="grid grid-cols-2 gap-3.5 text-xs pt-3 border-t border-[var(--fl-rim)]">
+            <label className="space-y-1.5 col-span-2">
+              <div className="flex justify-between text-[var(--fl-text-secondary)]">
                 <span>Animation Speed</span>
-                <span className="font-mono tabular-nums text-zinc-200">{(skybox.animationSpeed ?? 1.0).toFixed(2)}x</span>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{(skybox.animationSpeed ?? 1.0).toFixed(2)}x</span>
               </div>
               <input
                 type="range"
@@ -290,14 +288,14 @@ export function SkyboxEditor({
                 value={skybox.animationSpeed ?? 1.0}
                 disabled={isNone || !skybox.animated}
                 onChange={(e) => onUpdateSkybox({ animationSpeed: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </label>
 
-            <label className="space-y-1">
-              <div className="flex justify-between text-zinc-400">
+            <label className="space-y-1.5">
+              <div className="flex justify-between text-[var(--fl-text-secondary)]">
                 <span>Frame Rate</span>
-                <span className="font-mono tabular-nums text-zinc-200">{skybox.fps} FPS</span>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{skybox.fps} FPS</span>
               </div>
               <input
                 type="range"
@@ -306,14 +304,14 @@ export function SkyboxEditor({
                 value={skybox.fps}
                 disabled={isNone}
                 onChange={(e) => onUpdateSkybox({ fps: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </label>
 
-            <label className="space-y-1 pt-1">
-              <div className="flex justify-between text-zinc-400">
+            <label className="space-y-1.5">
+              <div className="flex justify-between text-[var(--fl-text-secondary)]">
                 <span>Spin Rotation</span>
-                <span className="font-mono tabular-nums text-zinc-200">{skybox.rotationSpeed.toFixed(1)}°/s</span>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{skybox.rotationSpeed.toFixed(1)}°/s</span>
               </div>
               <input
                 type="range"
@@ -323,14 +321,14 @@ export function SkyboxEditor({
                 value={skybox.rotationSpeed}
                 disabled={isNone}
                 onChange={(e) => onUpdateSkybox({ rotationSpeed: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </label>
 
-            <label className="space-y-1">
-              <div className="flex justify-between text-zinc-400">
+            <label className="space-y-1.5">
+              <div className="flex justify-between text-[var(--fl-text-secondary)]">
                 <span>Brightness</span>
-                <span className="font-mono tabular-nums text-zinc-200">{skybox.brightness.toFixed(2)}x</span>
+                <span className="font-mono tabular-nums text-[var(--fl-text)]">{skybox.brightness.toFixed(2)}x</span>
               </div>
               <input
                 type="range"
@@ -340,44 +338,49 @@ export function SkyboxEditor({
                 value={skybox.brightness}
                 disabled={isNone}
                 onChange={(e) => onUpdateSkybox({ brightness: Number(e.target.value) })}
-                className="w-full accent-zinc-200 cursor-pointer disabled:opacity-40"
+                className="w-full cursor-pointer disabled:opacity-40"
               />
             </label>
 
-            <label className="space-y-1">
-              <div className="flex justify-between text-zinc-400">
+            <label className={`space-y-1.5 block ${isNone ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}>
+              <div className="flex justify-between text-[var(--fl-text-secondary)]">
                 <span>Horizon Tint</span>
-                <span className="font-mono text-zinc-200">{skybox.horizonTint}</span>
+                <span className="font-mono text-[var(--fl-text)]">{skybox.horizonTint}</span>
               </div>
-              <input
-                type="color"
-                value={skybox.horizonTint}
-                disabled={isNone}
-                onChange={(e) => onUpdateSkybox({ horizonTint: e.target.value })}
-                className="h-7 w-full rounded bg-[#0D0D0F] border border-white/[0.1] cursor-pointer disabled:opacity-40"
-              />
+              <div
+                className="relative h-7 w-full rounded-md border border-[var(--fl-rim-strong)] overflow-hidden"
+                style={{ backgroundColor: skybox.horizonTint }}
+              >
+                <input
+                  type="color"
+                  value={skybox.horizonTint}
+                  disabled={isNone}
+                  onChange={(e) => onUpdateSkybox({ horizonTint: e.target.value })}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer disabled:cursor-not-allowed"
+                />
+              </div>
             </label>
           </div>
         </section>
 
-        {/* Custom Upload (Animated GIF/Video Frames / 6-Face Cubemap) */}
-        <section aria-labelledby="sky-custom-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-3">
+        {/* Custom Upload */}
+        <section aria-labelledby="sky-custom-heading" className="fl-panel p-4 space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 id="sky-custom-heading" className="text-sm font-semibold text-white">
-                Custom GIF / Animated Skybox
+              <h3 id="sky-custom-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+                Custom GIF / Cubemap
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Import a GIF, video, or PNG frame sequence, or assign 6 cubemap faces.
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+                Import a GIF, video, frame sequence, or 6 cubemap faces.
               </p>
             </div>
             <button
               type="button"
               disabled={uploading}
               onClick={() => seqInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 fl-btn-secondary text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Film className="w-3.5 h-3.5" />
+              <Film className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
               {uploading ? 'Baking...' : 'Import GIF / Frames'}
             </button>
           </div>
@@ -408,8 +411,8 @@ export function SkyboxEditor({
                   onClick={() => handleFaceUpload(key)}
                   className={`flex items-center justify-center gap-1.5 px-2 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
                     hasFace
-                      ? 'border-zinc-300 bg-white/[0.08] text-zinc-100'
-                      : 'border-white/[0.08] bg-[#0D0D0F] text-zinc-300 hover:border-white/[0.2]'
+                      ? 'border-[var(--fl-accent-rim)] bg-[var(--fl-accent-soft)] text-[var(--fl-accent)]'
+                      : 'border-[var(--fl-rim)] bg-[var(--fl-well)] text-[var(--fl-text-secondary)] hover:border-[var(--fl-rim-strong)] hover:text-[var(--fl-text)]'
                   }`}
                 >
                   <ImagePlus className="w-3.5 h-3.5 shrink-0" />
@@ -420,7 +423,7 @@ export function SkyboxEditor({
           </div>
 
           {uploadNote && (
-            <p className="text-xs font-mono text-zinc-300">{uploadNote}</p>
+            <p className="text-xs font-mono text-[var(--fl-text-secondary)]">{uploadNote}</p>
           )}
         </section>
       </div>

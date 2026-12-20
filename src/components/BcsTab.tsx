@@ -141,25 +141,23 @@ export function BcsTab({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header + Controls */}
-      <section
-        aria-labelledby="bcs-heading"
-        className="rounded-xl bg-[#161618] border border-white/[0.08] p-5 space-y-4"
-      >
+    <div className="space-y-4">
+      {/* Header + Summary Strip */}
+      <section aria-labelledby="bcs-heading" className="fl-panel p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Crosshair className="w-4 h-4 text-zinc-200 shrink-0" />
-              <h2 id="bcs-heading" className="text-base font-semibold text-white">
+              <Crosshair className="w-4 h-4 text-[var(--fl-accent)] shrink-0" />
+              <h2 id="bcs-heading" className="text-base font-semibold text-[var(--fl-text)]">
                 Bounty Charms Snipe (BCS)
               </h2>
-              <span className="rounded-md bg-[#1E1E22] border border-white/[0.08] px-2 py-0.5 text-[11px] font-mono tabular-nums text-zinc-300">
-                {counts.total} Charms Tracked
+              <span className="text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
+              <span className="text-xs font-mono tabular-nums text-[var(--fl-muted)]">
+                {counts.total} tracked
               </span>
             </div>
-            <p className="text-xs text-zinc-400 max-w-2xl">
-              Tracks all 38 official ROBLOX RIVALS Bounty Charm creators and developers in real time. Fires a Windows popup notification with 1-click <strong className="text-zinc-200 font-semibold">Quick Join</strong> whenever a creator enters RIVALS.
+            <p className="text-xs text-[var(--fl-muted)] max-w-2xl">
+              Monitors official ROBLOX RIVALS Bounty Charm creators and sends a desktop notification with 1-click Quick Join when a creator enters RIVALS.
             </p>
           </div>
 
@@ -168,9 +166,9 @@ export function BcsTab({
               type="button"
               data-testid="bcs-test-notification-btn"
               onClick={onTriggerTestNotification}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 fl-btn-secondary text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <BellRing className="w-3.5 h-3.5 text-zinc-300" />
+              <BellRing className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
               Test Notification
             </button>
 
@@ -179,7 +177,7 @@ export function BcsTab({
               disabled={scanning}
               data-testid="bcs-refresh-btn"
               onClick={onRefreshNow}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 fl-btn-primary disabled:opacity-50 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               {scanning ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -191,80 +189,76 @@ export function BcsTab({
           </div>
         </div>
 
-        {/* Live Status Counters */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-white/[0.08]">
-          <div className="rounded-lg bg-[#0D0D0F] border border-emerald-500/30 px-3 py-2.5">
-            <div className="text-[11px] text-zinc-400">In Game (RIVALS)</div>
-            <div className="text-lg font-mono font-semibold text-emerald-400 tabular-nums mt-0.5">
+        {/* Clean Unboxed Status Metrics */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--fl-rim)] border-y border-[var(--fl-rim)] py-3">
+          <div className="px-3 first:pl-0">
+            <div className="text-[11px] text-[var(--fl-muted)]">In Game (RIVALS)</div>
+            <div className="text-xl font-mono font-semibold text-[#5ce0a0] tabular-nums mt-0.5">
               {counts.inRivals}
             </div>
           </div>
-          <div className="rounded-lg bg-[#0D0D0F] border border-amber-500/25 px-3 py-2.5">
-            <div className="text-[11px] text-zinc-400">In other game</div>
-            <div className="text-lg font-mono font-semibold text-amber-300 tabular-nums mt-0.5">
+          <div className="px-3 pt-2 sm:pt-0">
+            <div className="text-[11px] text-[var(--fl-muted)]">In other game</div>
+            <div className="text-xl font-mono font-semibold text-[#e6b450] tabular-nums mt-0.5">
               {counts.inOtherGame}
             </div>
           </div>
-          <div className="rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-2.5">
-            <div className="text-[11px] text-zinc-400">Online</div>
-            <div className="text-lg font-mono font-semibold text-zinc-100 tabular-nums mt-0.5">
+          <div className="px-3 pt-2 sm:pt-0">
+            <div className="text-[11px] text-[var(--fl-muted)]">Online</div>
+            <div className="text-xl font-mono font-semibold text-[var(--fl-text)] tabular-nums mt-0.5">
               {counts.online}
             </div>
           </div>
-          <div className="rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-2.5">
-            <div className="text-[11px] text-zinc-400">Offline</div>
-            <div className="text-lg font-mono font-semibold text-zinc-400 tabular-nums mt-0.5">
+          <div className="px-3 pt-2 sm:pt-0">
+            <div className="text-[11px] text-[var(--fl-muted)]">Offline</div>
+            <div className="text-xl font-mono font-semibold text-[var(--fl-muted)] tabular-nums mt-0.5">
               {counts.offline}
             </div>
           </div>
         </div>
 
         {/* Monitor Options Row */}
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="inline-flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-1.5 text-zinc-200 cursor-pointer">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--fl-text-secondary)]">
+          <div className="flex flex-wrap items-center gap-5">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={monitorEnabled}
                 onChange={(e) => onToggleMonitor(e.target.checked)}
-                className="accent-zinc-200"
               />
-              <span>Auto-Monitor Every 25s + Windows Popups</span>
+              <span>Auto-Monitor Every 25s + Desktop Popups</span>
             </label>
-            <label className="inline-flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-1.5 text-zinc-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
                 checked={closeExistingOnQuickJoin}
                 onChange={(e) => onToggleCloseExisting(e.target.checked)}
-                className="accent-zinc-200"
               />
               <span>Leave current Roblox before Quick Join</span>
             </label>
           </div>
-          <span className="font-mono text-[11px] text-zinc-400">
+          <span className="font-mono text-[11px] text-[var(--fl-muted)]">
             Last scan: {formatClockTime(lastCheckedAt)}
           </span>
         </div>
 
         {scanError && (
-          <div className="rounded-lg bg-amber-950/30 border border-amber-500/35 px-3 py-2 text-xs text-amber-200">
+          <div className="text-xs text-[#e6b450] pt-2 border-t border-[var(--fl-rim)]">
             {scanError}
           </div>
         )}
       </section>
 
-      {/* BCS Notification Center History */}
-      <section
-        aria-labelledby="bcs-alerts-heading"
-        className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-3"
-      >
+      {/* Notification History */}
+      <section aria-labelledby="bcs-alerts-heading" className="fl-panel p-4 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <BellRing className="w-4 h-4 text-zinc-300" />
-            <h3 id="bcs-alerts-heading" className="text-sm font-semibold text-white">
+            <BellRing className="w-4 h-4 text-[var(--fl-muted)]" />
+            <h3 id="bcs-alerts-heading" className="text-sm font-semibold text-[var(--fl-text)]">
               Notification Center
             </h3>
-            <span className="font-mono text-[11px] text-zinc-400">
+            <span className="text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
+            <span className="font-mono text-[11px] tabular-nums text-[var(--fl-muted)]">
               {alerts.length} alert{alerts.length === 1 ? '' : 's'}
             </span>
           </div>
@@ -272,7 +266,7 @@ export function BcsTab({
             <button
               type="button"
               onClick={onClearAlerts}
-              className="px-2.5 py-1 rounded-md bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs text-zinc-300 cursor-pointer"
+              className="px-2.5 py-1 fl-btn-secondary text-xs cursor-pointer"
             >
               Clear Alerts
             </button>
@@ -280,38 +274,36 @@ export function BcsTab({
         </div>
 
         {alerts.length === 0 ? (
-          <div className="rounded-lg bg-[#0D0D0F] border border-white/[0.06] px-3.5 py-3 text-xs text-zinc-500">
-            No recent RIVALS joins detected yet. Leave BCS monitor running in the background or click <strong className="text-zinc-300">Test Notification</strong> to verify Quick Join.
-          </div>
+          <p className="text-xs text-[var(--fl-muted)] py-1">
+            No recent RIVALS joins detected yet. Leave the monitor running or click Test Notification to verify Quick Join.
+          </p>
         ) : (
-          <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+          <div className="divide-y divide-[var(--fl-rim)] border-t border-[var(--fl-rim)] max-h-56 overflow-y-auto">
             {alerts.map((al) => (
               <div
                 key={al.id}
-                className="rounded-lg bg-[#0D0D0F] border border-emerald-500/30 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-md bg-[#1E1E22] border border-white/[0.1] overflow-hidden shrink-0 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] overflow-hidden shrink-0 flex items-center justify-center">
                     {al.avatarUrl ? (
                       <img src={al.avatarUrl} alt={`@${al.username}`} className="w-full h-full object-cover" />
                     ) : (
-                      <span className="font-mono text-[11px] text-zinc-300">
+                      <span className="font-mono text-[11px] text-[var(--fl-muted)]">
                         {al.charmName.slice(0, 2).toUpperCase()}
                       </span>
                     )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-semibold text-white truncate">{al.charmName}</span>
-                      <span className="font-mono text-zinc-400 truncate">@{al.username}</span>
+                      <span className="font-medium text-[var(--fl-text)] truncate">{al.charmName}</span>
+                      <span className="font-mono text-[var(--fl-muted)] truncate">@{al.username}</span>
                       {al.isTest && (
-                        <span className="rounded bg-[#1E1E22] px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
-                          TEST
-                        </span>
+                        <span className="text-[10px] font-mono text-[var(--fl-muted)]">· TEST</span>
                       )}
                     </div>
-                    <div className="text-[11px] text-zinc-400">
-                      Detected at {formatClockTime(al.detectedAt)} ·{' '}
+                    <div className="text-[11px] text-[var(--fl-muted)]">
+                      {formatClockTime(al.detectedAt)} ·{' '}
                       {al.joinable && al.jobId ? `Server ${al.jobId.slice(0, 10)}...` : 'Privacy restricted'}
                     </div>
                   </div>
@@ -327,7 +319,7 @@ export function BcsTab({
                       joinable: al.joinable,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1d3f33] hover:bg-[#234d3e] border border-[#3aa67e]/40 text-xs font-medium text-[#7feab7] cursor-pointer shrink-0"
                 >
                   <Zap className="w-3.5 h-3.5" />
                   Quick Join
@@ -338,23 +330,20 @@ export function BcsTab({
         )}
       </section>
 
-      {/* Filter Bar + Custom Watch Handle + Creator Directory */}
-      <section
-        aria-labelledby="bcs-roster-heading"
-        className="rounded-xl bg-[#161618] border border-white/[0.08] overflow-hidden"
-      >
-        <div className="p-4 border-b border-white/[0.08] space-y-3">
+      {/* Creator Directory */}
+      <section aria-labelledby="bcs-roster-heading" className="fl-panel overflow-hidden">
+        <div className="p-4 border-b border-[var(--fl-rim)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 id="bcs-roster-heading" className="text-sm font-semibold text-white">
-              Bounty Charm Creators Roster
+            <h3 id="bcs-roster-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+              Creators Roster
             </h3>
 
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1 text-xs bg-[var(--fl-well)] border border-[var(--fl-rim)] p-1 rounded-lg">
               {(
                 [
                   { id: 'all', label: `All (${counts.total})` },
                   { id: 'in_rivals', label: `In Game (${counts.inRivals})` },
-                  { id: 'in_other_game', label: `In other game (${counts.inOtherGame})` },
+                  { id: 'in_other_game', label: `Other (${counts.inOtherGame})` },
                   { id: 'online', label: `Online (${counts.online})` },
                   { id: 'offline', label: `Offline (${counts.offline})` },
                 ] as const
@@ -365,10 +354,10 @@ export function BcsTab({
                     key={tab.id}
                     type="button"
                     onClick={() => setStatusFilter(tab.id)}
-                    className={`px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       active
-                        ? 'bg-zinc-100 border-zinc-100 text-zinc-950 font-semibold'
-                        : 'bg-[#0D0D0F] border-white/[0.08] text-zinc-300 hover:border-white/[0.2]'
+                        ? 'bg-[var(--fl-accent-soft)] text-[var(--fl-accent)] font-medium'
+                        : 'text-[var(--fl-muted)] hover:text-[var(--fl-text)]'
                     }`}
                   >
                     {tab.label}
@@ -380,14 +369,14 @@ export function BcsTab({
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <div className="md:col-span-7 relative">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[var(--fl-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 aria-label="Filter creators by charm name or @username"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by charm or @username (e.g. TanqR, Nosniy, Bandites)..."
-                className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.08] pl-8 pr-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+                placeholder="Filter by charm or @username..."
+                className="w-full fl-input pl-8 pr-3 py-2 text-xs"
               />
             </div>
 
@@ -401,28 +390,28 @@ export function BcsTab({
                   if (e.key === 'Enter') handleAddCustom();
                 }}
                 placeholder="Add custom @username..."
-                className="flex-1 min-w-0 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+                className="flex-1 min-w-0 fl-input px-3 py-2 text-xs"
               />
               <button
                 type="button"
                 onClick={handleAddCustom}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-100 cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1 px-3 py-2 fl-btn-secondary text-xs cursor-pointer shrink-0"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
                 Add
               </button>
             </div>
           </div>
 
           {customInputError && (
-            <p className="text-xs text-amber-300">{customInputError}</p>
+            <p className="text-xs text-[#e6b450]">{customInputError}</p>
           )}
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0D0D0F] border-b border-white/[0.08] text-zinc-400 font-medium">
+              <tr className="bg-[var(--fl-well)] border-b border-[var(--fl-rim)] text-[var(--fl-muted)] font-medium">
                 <th className="py-2.5 px-4">Creator / Charm</th>
                 <th className="py-2.5 px-4">Username</th>
                 <th className="py-2.5 px-4">Role</th>
@@ -430,7 +419,7 @@ export function BcsTab({
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-[var(--fl-rim)]">
               {filteredCreators.map((c) => {
                 const key = c.username.toLowerCase();
                 const isMuted = mutedSet.has(key);
@@ -438,10 +427,10 @@ export function BcsTab({
                 const isJoining = joiningKey === key;
 
                 return (
-                  <tr key={key} data-testid={`bcs-row-${c.username}`} className="hover:bg-white/[0.03]">
+                  <tr key={key} data-testid={`bcs-row-${c.username}`} className="hover:bg-white/[0.025] transition-colors">
                     <td className="py-2.5 px-4">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-[#0D0D0F] border border-white/[0.1] overflow-hidden shrink-0 flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] overflow-hidden shrink-0 flex items-center justify-center">
                           {c.avatarUrl ? (
                             <img
                               src={c.avatarUrl}
@@ -449,20 +438,20 @@ export function BcsTab({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <span className="font-mono text-[11px] text-zinc-400">
+                            <span className="font-mono text-[11px] text-[var(--fl-muted)]">
                               {c.charmName.slice(0, 2).toUpperCase()}
                             </span>
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="font-semibold text-zinc-100 truncate">{c.charmName}</div>
+                          <div className="font-medium text-[var(--fl-text)] truncate">{c.charmName}</div>
                           {c.displayName && c.displayName.toLowerCase() !== c.username.toLowerCase() && (
-                            <div className="text-[11px] text-zinc-500 truncate">{c.displayName}</div>
+                            <div className="text-[11px] text-[var(--fl-muted)] truncate">{c.displayName}</div>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-zinc-300">
+                    <td className="py-2.5 px-4 font-mono text-[var(--fl-text-secondary)]">
                       <a
                         href={
                           c.userId
@@ -471,43 +460,41 @@ export function BcsTab({
                         }
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 hover:text-white"
+                        className="inline-flex items-center gap-1 hover:text-[var(--fl-accent)] transition-colors"
                       >
                         <span>@{c.username}</span>
-                        <ExternalLink className="w-3 h-3 text-zinc-500" />
+                        <ExternalLink className="w-3 h-3 text-[var(--fl-muted)]" />
                       </a>
                     </td>
-                    <td className="py-2.5 px-4 text-zinc-400">
-                      {c.role}
-                    </td>
+                    <td className="py-2.5 px-4 text-[var(--fl-muted)]">{c.role}</td>
                     <td className="py-2.5 px-4">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                        className={`inline-flex items-center gap-1.5 font-medium ${
                           c.status === 'in_rivals'
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                            ? 'text-[#5ce0a0]'
                             : c.status === 'in_other_game'
-                              ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                              ? 'text-[#e6b450]'
                               : c.status === 'online'
-                                ? 'bg-zinc-200/15 border-zinc-400/35 text-zinc-100'
-                                : 'bg-[#0D0D0F] border-white/[0.08] text-zinc-500'
+                                ? 'text-[var(--fl-accent)]'
+                                : 'text-[var(--fl-muted)]'
                         }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${
                             c.status === 'in_rivals'
-                              ? 'bg-emerald-400'
+                              ? 'bg-[#5ce0a0]'
                               : c.status === 'in_other_game'
-                                ? 'bg-amber-400'
+                                ? 'bg-[#e6b450]'
                                 : c.status === 'online'
-                                  ? 'bg-zinc-200'
-                                  : 'bg-zinc-600'
+                                  ? 'bg-[var(--fl-accent)]'
+                                  : 'bg-[var(--fl-muted)]/60'
                           }`}
                         />
                         {c.statusLabel}
                       </span>
                       {c.status === 'in_other_game' && c.gameName && (
-                        <span className="ml-2 text-[11px] text-zinc-500 truncate max-w-[160px] inline-block align-middle">
-                          ({c.gameName})
+                        <span className="ml-2 text-[11px] text-[var(--fl-muted)] truncate max-w-[160px] inline-block align-middle">
+                          · {c.gameName}
                         </span>
                       )}
                     </td>
@@ -518,10 +505,10 @@ export function BcsTab({
                           aria-label={isMuted ? `Unmute alerts for ${c.charmName}` : `Mute alerts for ${c.charmName}`}
                           title={isMuted ? 'Notifications muted — click to enable' : 'Notifications enabled — click to mute'}
                           onClick={() => onToggleMuteCreator(c.username)}
-                          className={`p-1.5 rounded-md border cursor-pointer ${
+                          className={`p-1.5 rounded-md border cursor-pointer transition-colors ${
                             isMuted
-                              ? 'bg-[#0D0D0F] border-white/[0.06] text-zinc-600 hover:text-zinc-300'
-                              : 'bg-[#1E1E22] border-white/[0.08] text-zinc-300 hover:text-white'
+                              ? 'bg-[var(--fl-well)] border-[var(--fl-rim)] text-[var(--fl-muted)] hover:text-[var(--fl-text)]'
+                              : 'bg-[var(--fl-raised)] border-[var(--fl-rim)] text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)]'
                           }`}
                         >
                           {isMuted ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
@@ -532,7 +519,7 @@ export function BcsTab({
                             type="button"
                             aria-label={`Remove ${c.username}`}
                             onClick={() => onRemoveCustomUsername(c.username)}
-                            className="p-1.5 rounded-md bg-[#0D0D0F] border border-white/[0.08] text-zinc-400 hover:text-red-300 hover:border-red-500/30 cursor-pointer"
+                            className="p-1.5 rounded-md bg-[var(--fl-well)] border border-[var(--fl-rim)] text-[var(--fl-muted)] hover:text-red-300 hover:border-red-500/30 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -543,7 +530,7 @@ export function BcsTab({
                             type="button"
                             disabled={isJoining}
                             onClick={() => handleQuickJoinRow(c)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#1d3f33] hover:bg-[#234d3e] border border-[#3aa67e]/40 disabled:opacity-50 text-xs font-medium text-[#7feab7] cursor-pointer"
                           >
                             {isJoining ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -560,7 +547,7 @@ export function BcsTab({
               })}
               {filteredCreators.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="py-8 px-4 text-center text-xs text-zinc-500">
+                  <td colSpan={5} className="py-8 px-4 text-center text-xs text-[var(--fl-muted)]">
                     No Bounty Charm creators match your current filter.
                   </td>
                 </tr>

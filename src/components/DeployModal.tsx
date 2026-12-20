@@ -168,15 +168,15 @@ export function DeployModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="deploy-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#06070b]/80 backdrop-blur-sm p-4"
     >
-      <div className="w-full max-w-2xl rounded-xl bg-[#161618] border border-white/[0.1] p-6 space-y-5 shadow-2xl">
+      <div className="w-full max-w-2xl rounded-xl bg-[#141620] border border-[var(--fl-rim-strong)] p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 id="deploy-modal-title" className="text-lg font-semibold text-white">
+            <h2 id="deploy-modal-title" className="text-lg font-semibold text-[var(--fl-text)]">
               {runningInTauri ? 'Apply Changes with Flint' : 'Build & Run Flint Desktop App'}
             </h2>
-            <p className="text-xs text-zinc-400 mt-1">
+            <p className="text-xs text-[var(--fl-muted)] mt-1">
               {runningInTauri
                 ? 'Applies active skybox D3D11 shaders, native-resolution arena textures, and WAV audio. Categories set to NONE stay vanilla.'
                 : 'Package the complete Tauri v2 Windows desktop source project and run setup_and_build.bat to compile Flint.exe into both the root folder and src-tauri\\target\\release\\.'}
@@ -186,20 +186,20 @@ export function DeployModal({
             type="button"
             onClick={onClose}
             aria-label="Close apply dialog"
-            className="p-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[var(--fl-muted)] hover:text-[var(--fl-text)] hover:bg-[rgba(220,230,255,0.06)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Summary of Active Overrides */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 border-y border-white/[0.08] py-3">
-          <div>
-            <div className="text-xs text-zinc-400">Universal Sky Shader</div>
-            <div className="text-xs font-semibold text-white mt-1 truncate">
+        <div className="grid grid-cols-2 sm:grid-cols-5 border-y border-[var(--fl-rim)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--fl-rim)]">
+          <div className="py-3 sm:pr-3">
+            <div className="text-[11px] text-[var(--fl-muted)]">Sky Shader</div>
+            <div className="text-xs font-semibold text-[var(--fl-text)] mt-1 truncate">
               {skyActive ? skybox.name : 'NONE'}
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-zinc-400 mt-0.5">
+            <div className="text-[11px] font-mono tabular-nums text-[var(--fl-muted)] mt-0.5">
               {!skyActive
                 ? 'Vanilla Sky'
                 : skybox.animated
@@ -207,39 +207,39 @@ export function DeployModal({
                   : 'Static · All Skies'}
             </div>
           </div>
-          <div>
-            <div className="text-xs text-zinc-400">Arena Texture</div>
-            <div className="text-xs font-semibold text-white mt-1 truncate">
+          <div className="py-3 sm:px-3">
+            <div className="text-[11px] text-[var(--fl-muted)]">Arena Texture</div>
+            <div className="text-xs font-semibold text-[var(--fl-text)] mt-1 truncate">
               {texActive ? activeTexture.name : 'NONE'}
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-zinc-400 mt-0.5">
-              {texActive ? `${activeTexture.width}×${activeTexture.height} PNG` : 'Vanilla Material'}
+            <div className="text-[11px] font-mono tabular-nums text-[var(--fl-muted)] mt-0.5 whitespace-nowrap">
+              {texActive ? `${activeTexture.width}×${activeTexture.height} PNG` : 'Vanilla Tex'}
             </div>
           </div>
-          <div>
-            <div className="text-xs text-zinc-400">Audio Overrides</div>
-            <div className="text-xs font-semibold text-white mt-1 font-mono tabular-nums">
+          <div className="py-3 sm:px-3">
+            <div className="text-[11px] text-[var(--fl-muted)]">Audio</div>
+            <div className="text-xs font-semibold text-[var(--fl-text)] mt-1 font-mono tabular-nums">
               {activeSoundsCount > 0 ? `${activeSoundsCount} active` : 'NONE'}
             </div>
-            <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+            <div className="text-[11px] font-mono text-[var(--fl-muted)] mt-0.5">
               {activeSoundsCount > 0 ? 'PCM WAV' : 'Vanilla Audio'}
             </div>
           </div>
-          <div>
-            <div className="text-xs text-zinc-400">Viewmodel Arms</div>
-            <div className="text-xs font-semibold text-white mt-1 font-mono tabular-nums">
+          <div className="py-3 sm:px-3">
+            <div className="text-[11px] text-[var(--fl-muted)]">Viewmodel Arms</div>
+            <div className="text-xs font-semibold text-[var(--fl-text)] mt-1 font-mono tabular-nums">
               {removeArms ? 'Removed' : 'Vanilla'}
             </div>
-            <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+            <div className="text-[11px] font-mono text-[var(--fl-muted)] mt-0.5">
               {removeArms ? '2 Mesh IDs' : 'Default'}
             </div>
           </div>
-          <div>
-            <div className="text-xs text-zinc-400">Custom FFlags (Live)</div>
-            <div className="text-xs font-semibold text-white mt-1 font-mono tabular-nums">
+          <div className="py-3 sm:pl-3">
+            <div className="text-[11px] text-[var(--fl-muted)]">Custom FFlags</div>
+            <div className="text-xs font-semibold text-[var(--fl-text)] mt-1 font-mono tabular-nums">
               {customFflags.enabled ? `${customFlagCount} active` : 'Disabled'}
             </div>
-            <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+            <div className="text-[11px] font-mono text-[var(--fl-muted)] mt-0.5">
               {customFflags.enabled ? 'Live Editing' : 'Vanilla FFlags'}
             </div>
           </div>
@@ -247,13 +247,13 @@ export function DeployModal({
 
         <div className="space-y-3">
           {!runningInTauri && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-white/[0.04] border border-white/[0.12] p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[var(--fl-accent-soft)] border border-[var(--fl-accent-rim)] p-4">
               <div className="space-y-1">
-                <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                  <Monitor className="w-4 h-4 text-zinc-300" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-[var(--fl-text)]">
+                  <Monitor className="w-4 h-4 text-[var(--fl-accent)]" />
                   Flint Desktop Project (.zip + setup_and_build.bat)
                 </div>
-                <p className="text-xs text-zinc-300">
+                <p className="text-xs text-[var(--fl-text-secondary)]">
                   Extract on Windows and run setup_and_build.bat (auto-checks MSVC C++ Build Tools &amp; Rust) to compile Flint.exe in both root and src-tauri\target\release\.
                 </p>
               </div>
@@ -261,7 +261,7 @@ export function DeployModal({
                 type="button"
                 disabled={busy}
                 onClick={handleDownloadDesktopBundle}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="fl-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-4 h-4" />
                 Download Flint
@@ -274,18 +274,18 @@ export function DeployModal({
               type="button"
               disabled={busy}
               onClick={handlePatchLocalHost}
-              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
+              className={`flex items-center gap-3 rounded-xl border p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50 ${
                 runningInTauri
-                  ? 'bg-zinc-100 hover:bg-white border-zinc-100 text-zinc-950'
-                  : 'bg-[#0D0D0F] hover:bg-[#1E1E22] border-white/[0.08]'
+                  ? 'bg-[var(--fl-accent)] hover:bg-[var(--fl-accent-hover)] border-transparent text-[var(--fl-accent-ink)]'
+                  : 'bg-[var(--fl-well)] hover:bg-[var(--fl-raised)] border-[var(--fl-rim)] text-[var(--fl-text)]'
               }`}
             >
-              <ShieldCheck className={`w-4 h-4 shrink-0 ${runningInTauri ? 'text-zinc-950' : 'text-zinc-300'}`} />
+              <ShieldCheck className={`w-4 h-4 shrink-0 ${runningInTauri ? 'text-[var(--fl-accent-ink)]' : 'text-[var(--fl-accent)]'}`} />
               <div>
-                <div className={`text-xs font-semibold ${runningInTauri ? 'text-zinc-950' : 'text-white'}`}>
+                <div className={`text-xs font-semibold ${runningInTauri ? 'text-[var(--fl-accent-ink)]' : 'text-[var(--fl-text)]'}`}>
                   Apply to Local Roblox
                 </div>
-                <div className={`text-[11px] mt-0.5 ${runningInTauri ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                <div className={`text-[11px] mt-0.5 ${runningInTauri ? 'text-[#0a1222]/75' : 'text-[var(--fl-muted)]'}`}>
                   Compile D3D11 sky shaders + sync cache &amp; audio
                 </div>
               </div>
@@ -295,20 +295,20 @@ export function DeployModal({
               type="button"
               disabled={busy}
               onClick={handlePatchSelectedFolder}
-              className="flex items-center gap-3 rounded-xl bg-[#0D0D0F] hover:bg-[#1E1E22] border border-white/[0.08] p-3.5 text-left transition-colors cursor-pointer"
+              className="flex items-center gap-3 rounded-xl bg-[var(--fl-well)] hover:bg-[var(--fl-raised)] border border-[var(--fl-rim)] p-3.5 text-left transition-colors cursor-pointer disabled:opacity-50"
             >
-              <FolderOpen className="w-4 h-4 text-zinc-400 shrink-0" />
+              <FolderOpen className="w-4 h-4 text-[var(--fl-muted)] shrink-0" />
               <div>
-                <div className="text-xs font-semibold text-white">Select Roblox Folder</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">Write ClientAppSettings.json and textures</div>
+                <div className="text-xs font-semibold text-[var(--fl-text)]">Select Roblox Folder</div>
+                <div className="text-[11px] text-[var(--fl-muted)] mt-0.5">Write ClientAppSettings.json and textures</div>
               </div>
             </button>
           </div>
         </div>
 
         {statusMessage && (
-          <div className="flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-2 text-xs text-zinc-200">
-            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="flex items-center gap-2 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] px-3 py-2 text-xs text-[var(--fl-text-secondary)]">
+            <Check className="w-4 h-4 text-[#5ce0a0] shrink-0" />
             <span>{statusMessage}</span>
           </div>
         )}

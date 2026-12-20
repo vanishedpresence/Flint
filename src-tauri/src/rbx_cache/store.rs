@@ -535,11 +535,11 @@ impl Store {
             let written = std::fs::write(&tmp, &kept.raw)
                 .with_context(|| format!("writing {}", tmp.display()))
                 .and_then(|()| {
-                    std::fs::rename(&tmp, &path)
+                    rename_with_retry(&tmp, &path)
                         .with_context(|| format!("replacing {}", path.display()))
                 });
             if let Err(e) = written {
-                let _ = std::fs::remove_file(&tmp);
+                let _ = remove_file_with_retry(&tmp);
                 return Err(e);
             }
         }
@@ -578,7 +578,7 @@ impl Store {
             let written = std::fs::write(&tmp, &new)
                 .with_context(|| format!("writing {}", tmp.display()))
                 .and_then(|()| {
-                    std::fs::rename(&tmp, &path)
+                    rename_with_retry(&tmp, &path)
                         .with_context(|| format!("replacing {}", path.display()))
                 })
                 .and_then(|()| {
@@ -588,7 +588,7 @@ impl Store {
                     )?)
                 });
             if let Err(e) = written {
-                let _ = std::fs::remove_file(&tmp);
+                let _ = remove_file_with_retry(&tmp);
                 return Err(e);
             }
         } else {
@@ -596,7 +596,7 @@ impl Store {
                 "UPDATE files SET content = ?2, size = ?3 WHERE id = ?1",
                 params![&id[..], &new, new.len() as i64],
             )?;
-            match std::fs::remove_file(&path) {
+            match remove_file_with_retry(&path) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => {
@@ -613,13 +613,56 @@ impl Store {
         let affected = tx.execute("DELETE FROM files WHERE id = ?1", params![&id[..]])?;
         tx.commit()?;
         let path = self.blob_path(id);
-        match std::fs::remove_file(&path) {
+        match remove_file_with_retry(&path) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => {}
         }
         Ok(affected > 0)
     }
+}
+
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let retryable = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::WouldBlock
+                ) || matches!(e.raw_os_error(), Some(5 | 32 | 33));
+                if !retryable || attempt == 3 {
+                    return Err(e);
+                }
+                last_err = Some(e);
+                std::thread::sleep(Duration::from_millis(25 * (attempt as u64 + 1)));
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("rename failed")))
+}
+
+fn remove_file_with_retry(path: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match std::fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(e),
+            Err(e) => {
+                let retryable = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::WouldBlock
+                ) || matches!(e.raw_os_error(), Some(5 | 32 | 33));
+                if !retryable || attempt == 3 {
+                    return Err(e);
+                }
+                last_err = Some(e);
+                std::thread::sleep(Duration::from_millis(25 * (attempt as u64 + 1)));
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("remove_file failed")))
 }
 
 /// Returns the place ID of the game most recently joined from Roblox logs.

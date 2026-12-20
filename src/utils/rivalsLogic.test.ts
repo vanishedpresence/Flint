@@ -985,8 +985,23 @@ test('3D asset integrity guards and low-load build script settings remain enforc
   assert.equal(cacheModRs.includes('TargetMediaKind::Audio'), true);
   assert.equal(cacheModRs.includes('TargetMediaKind::Mesh'), true);
 
+  // Atomic backups, safe restore, Windows rename retry, v3/assets/batch fallback, locator backfill, and 416 ranges
+  const originalsRs = fs.readFileSync(path.join(root, 'src-tauri/src/rbx_cache/originals.rs'), 'utf8');
+  const storeRs = fs.readFileSync(path.join(root, 'src-tauri/src/rbx_cache/store.rs'), 'utf8');
+  assert.equal(originalsRs.includes('backup_valid'), true);
+  assert.equal(originalsRs.includes('backup.with_extension("tmp")'), true);
+  assert.equal(originalsRs.includes('let _ = store.replace_body(id, &orig);'), false);
+  assert.equal(originalsRs.includes('store.replace_body(id, &orig)?;'), true);
+  assert.equal(storeRs.includes('fn rename_with_retry'), true);
+  assert.equal(storeRs.includes('fn remove_file_with_retry'), true);
+  assert.equal(resolveRs.includes('https://assetdelivery.roblox.com/v3/assets/batch'), true);
+  assert.equal(resolveRs.includes('fn extract_batch_location_v3'), true);
+  assert.equal(resolveRs.includes('if !host.contains(\'.\')'), true);
+  assert.equal(cacheModRs.includes('last_locator_backfill: Option<Instant>'), true);
+  assert.equal(cacheModRs.includes('if need_full_locator_backfill && allow_locator_backfill'), true);
+  assert.equal(proxyRs.includes('StatusCode::RANGE_NOT_SATISFIABLE'), true);
+
   // setup_and_build.bat runs single-pass release compilation at below-normal priority with bounded jobs
   assert.equal(buildBat.includes('CARGO_BUILD_JOBS'), true);
   assert.equal(buildBat.includes('/belownormal'), true);
 });
-

@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use store::{Entry, Id, Store};
 use texture::Pack;
 use tracing::{info, warn};
@@ -581,9 +581,10 @@ fn apply_rules_incremental(
     cache_dir: &Path,
     rules: &[PreparedRule],
     written: &[Entry],
-) -> Result<CacheSyncReport> {
+    allow_locator_backfill: bool,
+) -> Result<(CacheSyncReport, bool)> {
     if written.is_empty() || rules.is_empty() {
-        return Ok(CacheSyncReport::default());
+        return Ok((CacheSyncReport::default(), false));
     }
 
     let store = Store::open(cache_dir, true)?;
@@ -640,7 +641,7 @@ fn apply_rules_incremental(
                     matched.extend(compat);
                 } else if waiting {
                     report.waiting_targets += 1;
-                    if wrote_locator && idmap_dirty {
+                    if wrote_locator {
                         need_full_locator_backfill = true;
                     }
                 }
@@ -653,11 +654,12 @@ fn apply_rules_incremental(
         }
     }
 
-    if need_full_locator_backfill {
+    if need_full_locator_backfill && allow_locator_backfill {
         drop(resolver);
         drop(originals);
         drop(store);
-        return apply_rules_to_store(data_dir, cache_dir, rules, None, false);
+        return apply_rules_to_store(data_dir, cache_dir, rules, None, false)
+            .map(|rep| (rep, true));
     }
 
     let mut to_patch: Vec<(usize, Vec<u8>, Vec<u8>)> = Vec::new();
@@ -699,7 +701,7 @@ fn apply_rules_incremental(
     if report.patched_entries > 0 {
         originals.save()?;
     }
-    Ok(report)
+    Ok((report, false))
 }
 
 fn evict_unmatched_proxy_entries(
@@ -970,6 +972,7 @@ pub fn spawn_watcher(data_dir: PathBuf, shared_rules: SharedCacheRules, shutdown
             dir: PathBuf,
             watcher: Watcher,
             needs_initial_sync: bool,
+            last_locator_backfill: Option<Instant>,
         }
         let mut watchers: Vec<WatchedDir> = Vec::new();
         let mut last_seen_gen = 0u64;
@@ -1015,6 +1018,7 @@ pub fn spawn_watcher(data_dir: PathBuf, shared_rules: SharedCacheRules, shutdown
                                         dir: dir.clone(),
                                         watcher: w,
                                         needs_initial_sync: rules_gen != synced_gen,
+                                        last_locator_backfill: None,
                                     });
                                 }
                             }
@@ -1048,9 +1052,25 @@ pub fn spawn_watcher(data_dir: PathBuf, shared_rules: SharedCacheRules, shutdown
 
                 let res = if force_this {
                     wd.needs_initial_sync = false;
+                    wd.last_locator_backfill = Some(Instant::now());
                     apply_rules_to_store(&data_dir, &wd.dir, &rules, None, false)
                 } else {
-                    apply_rules_incremental(&data_dir, &wd.dir, &rules, &change.written)
+                    let allow_backfill = wd
+                        .last_locator_backfill
+                        .map_or(true, |t| t.elapsed() >= Duration::from_secs(2));
+                    apply_rules_incremental(
+                        &data_dir,
+                        &wd.dir,
+                        &rules,
+                        &change.written,
+                        allow_backfill,
+                    )
+                    .map(|(rep, did_backfill)| {
+                        if did_backfill {
+                            wd.last_locator_backfill = Some(Instant::now());
+                        }
+                        rep
+                    })
                 };
 
                 if let Ok(rep) = res {

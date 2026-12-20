@@ -211,20 +211,20 @@ export function TextureEditor({
 
       {/* Right: Arena Texture Presets & Native-Resolution Upload */}
       <div className="xl:col-span-6 flex flex-col gap-4">
-        <section aria-labelledby="texture-presets-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-3">
+        <section aria-labelledby="texture-presets-heading" className="fl-panel p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 id="texture-presets-heading" className="text-sm font-semibold text-white">
-                Arena Textures (Asset ID 7658055825)
+              <h2 id="texture-presets-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+                Arena Textures
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Pick a preset, import any PNG (128×128, 256×256, etc. preserved natively), or choose NONE for vanilla.
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+                Asset 7658055825 · Native resolution preserved (128×128, 256×256, etc.).
               </p>
             </div>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 fl-btn-primary text-xs cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               Import PNG
@@ -232,12 +232,12 @@ export function TextureEditor({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="texture-source-input" className="block text-[11px] text-zinc-400">
-              Import by Roblox Asset ID or Direct Link (GitHub / PNG / JPEG / WebP)
+            <label htmlFor="texture-source-input" className="block text-[11px] text-[var(--fl-muted)]">
+              Import by Roblox Asset ID or direct image link
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1 min-w-0">
-                <Link2 className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Link2 className="w-3.5 h-3.5 text-[var(--fl-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="texture-source-input"
                   data-testid="texture-source-input"
@@ -250,7 +250,7 @@ export function TextureEditor({
                     }
                   }}
                   placeholder="rbxassetid://7658055825 or https://github.com/..."
-                  className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] pl-8 pr-2.5 py-1.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-zinc-400"
+                  className="w-full fl-input pl-8 pr-2.5 py-1.5 text-xs font-mono"
                 />
               </div>
               <button
@@ -258,13 +258,13 @@ export function TextureEditor({
                 data-testid="texture-source-import-btn"
                 disabled={importingSource}
                 onClick={handleImportFromSource}
-                className="px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3 py-1.5 fl-btn-secondary disabled:opacity-50 text-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {importingSource ? 'Loading...' : 'Import'}
               </button>
             </div>
             {importError && (
-              <p data-testid="texture-source-error" className="text-[11px] font-mono text-amber-300">
+              <p data-testid="texture-source-error" className="text-[11px] font-mono text-[#e6b450]">
                 {importError}
               </p>
             )}
@@ -278,7 +278,7 @@ export function TextureEditor({
             onChange={(e) => handleUploadImage(e.target.files?.[0])}
           />
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
             {orderedTextures.map((item) => {
               const selected = item.id === activeTexture.id;
               const isCustom = item.sourceType === 'uploaded';
@@ -288,8 +288,8 @@ export function TextureEditor({
                   key={item.id}
                   className={`rounded-lg border p-2.5 transition-colors flex flex-col justify-between gap-1.5 ${
                     selected
-                      ? 'border-zinc-300 bg-white/[0.08]'
-                      : 'border-white/[0.08] bg-[#0D0D0F] hover:border-white/[0.2]'
+                      ? 'border-[var(--fl-accent-rim)] bg-[var(--fl-accent-soft)]'
+                      : 'border-[var(--fl-rim)] bg-[var(--fl-well)] hover:border-[var(--fl-rim-strong)]'
                   }`}
                 >
                   {isEditing ? (
@@ -308,7 +308,7 @@ export function TextureEditor({
                           }
                         }}
                         autoFocus
-                        className="w-full min-w-0 rounded bg-[#0D0D0F] border border-zinc-400 px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                        className="w-full min-w-0 fl-input px-1.5 py-0.5 text-xs"
                       />
                       <button
                         type="button"
@@ -317,7 +317,7 @@ export function TextureEditor({
                           onRenameTexture(item.id, editDraft);
                           setEditingId(null);
                         }}
-                        className="p-1 rounded bg-zinc-100 hover:bg-white text-zinc-950 cursor-pointer shrink-0"
+                        className="p-1 fl-btn-primary cursor-pointer shrink-0"
                       >
                         <Check className="w-3 h-3" />
                       </button>
@@ -325,7 +325,7 @@ export function TextureEditor({
                         type="button"
                         aria-label={`Cancel renaming ${item.name}`}
                         onClick={() => setEditingId(null)}
-                        className="p-1 rounded bg-[#1E1E22] text-zinc-300 cursor-pointer shrink-0"
+                        className="p-1 fl-btn-secondary cursor-pointer shrink-0"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -337,10 +337,12 @@ export function TextureEditor({
                         onClick={() => onSelectTexture(item.id)}
                         className="text-left min-w-0 flex-1 cursor-pointer"
                       >
-                        <div className="text-xs font-semibold text-zinc-100 truncate">{item.name}</div>
-                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
+                        <div className={`text-xs font-medium truncate ${selected ? 'text-[var(--fl-accent)]' : 'text-[var(--fl-text)]'}`}>
+                          {item.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-[var(--fl-muted)] mt-0.5 truncate">
                           {item.id === 'none'
-                            ? 'Vanilla Roblox'
+                            ? 'Vanilla'
                             : `${item.width}×${item.height} · ${item.filterMode === 'nearest' ? 'Nearest' : 'Smooth'}`}
                         </div>
                       </button>
@@ -354,7 +356,7 @@ export function TextureEditor({
                               setEditingId(item.id);
                               setEditDraft(item.name);
                             }}
-                            className="p-1 rounded hover:bg-white/[0.08] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                            className="p-1 rounded hover:bg-white/[0.06] text-[var(--fl-muted)] hover:text-[var(--fl-text)] cursor-pointer"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
@@ -363,7 +365,7 @@ export function TextureEditor({
                             aria-label={`Delete ${item.name}`}
                             title="Delete custom texture"
                             onClick={() => onDeleteTexture(item.id)}
-                            className="p-1 rounded hover:bg-red-500/20 text-zinc-400 hover:text-red-300 cursor-pointer"
+                            className="p-1 rounded hover:bg-red-500/15 text-[var(--fl-muted)] hover:text-red-300 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -377,52 +379,52 @@ export function TextureEditor({
           </div>
 
           {uploadInfo && (
-            <p className="text-xs font-mono text-zinc-300">{uploadInfo}</p>
+            <p className="text-xs font-mono text-[var(--fl-text-secondary)]">{uploadInfo}</p>
           )}
         </section>
 
-        {/* Texture Inspector & Color-Shifted Preview (Read-Only Inspection) */}
-        <section aria-labelledby="texture-canvas-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] p-4 space-y-4">
+        {/* Texture Inspector */}
+        <section aria-labelledby="texture-canvas-heading" className="fl-panel p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 id="texture-canvas-heading" className="text-sm font-semibold text-white">
-                {isNone ? 'NONE — Vanilla Roblox Material Active' : `Texture Inspector · ${activeTexture.name}`}
+              <h3 id="texture-canvas-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+                {isNone ? 'Vanilla Material Active' : `Inspector · ${activeTexture.name}`}
               </h3>
-              <p className="text-xs text-zinc-400 mt-0.5">{activeTexture.description}</p>
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">{activeTexture.description}</p>
             </div>
-            <span className="px-2.5 py-1 rounded-md bg-[#0D0D0F] border border-white/[0.08] text-xs font-mono tabular-nums text-zinc-200">
+            <span className="text-xs font-mono tabular-nums text-[var(--fl-text-secondary)]">
               {isNone ? 'NONE' : `${texWidth}×${texHeight} px`}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
             <div className="space-y-1.5">
-              <div className="text-xs text-zinc-400 font-medium">
-                Source Map ({texWidth}×{texHeight} White on Transparent)
+              <div className="text-[11px] text-[var(--fl-muted)] font-medium">
+                Source Map ({texWidth}×{texHeight})
               </div>
-              <div className="checkerboard-bg rounded-lg border border-white/[0.12] p-2 h-56 flex items-center justify-center">
+              <div className="checkerboard-bg rounded-lg border border-[var(--fl-rim)] p-2 h-56 flex items-center justify-center">
                 <canvas
                   ref={rawPreviewRef}
                   data-testid="texture-source-preview"
                   width={texWidth}
                   height={texHeight}
-                  className="max-w-full max-h-52 w-52 h-52 object-contain border border-white/[0.15]"
+                  className="max-w-full max-h-52 w-52 h-52 object-contain border border-white/[0.12]"
                   style={{ imageRendering: activeTexture.filterMode === 'nearest' ? 'pixelated' : 'auto' }}
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <div className="text-xs text-zinc-400 font-medium">
+              <div className="text-[11px] text-[var(--fl-muted)] font-medium">
                 In-Game Color-Shifted Preview
               </div>
-              <div className="rounded-lg border border-white/[0.12] bg-[#0D0D0F] p-2 h-56 flex items-center justify-center">
+              <div className="rounded-lg border border-[var(--fl-rim)] bg-[var(--fl-well)] p-2 h-56 flex items-center justify-center">
                 <canvas
                   ref={shiftedPreviewRef}
                   data-testid="texture-shifted-preview"
                   width={texWidth}
                   height={texHeight}
-                  className="max-w-full max-h-52 w-52 h-52 object-contain border border-white/[0.1]"
+                  className="max-w-full max-h-52 w-52 h-52 object-contain border border-[var(--fl-rim)]"
                   style={{ imageRendering: activeTexture.filterMode === 'nearest' ? 'pixelated' : 'auto' }}
                 />
               </div>
@@ -430,14 +432,14 @@ export function TextureEditor({
           </div>
 
           {/* Palette Mapping + Filter Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.08] text-xs">
-            <div className="flex flex-wrap items-center gap-3 text-zinc-300">
-              <span className="inline-flex items-center gap-1.5 font-mono">
-                <span className="w-3.5 h-3.5 rounded border border-white/20" style={{ backgroundColor: RIVALS_BASE_HEX }} />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--fl-rim)] text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-[var(--fl-text-secondary)]">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                <span className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: RIVALS_BASE_HEX }} />
                 Base {RIVALS_BASE_HEX}
               </span>
-              <span className="inline-flex items-center gap-1.5 font-mono">
-                <span className="w-3.5 h-3.5 rounded border border-white/20" style={{ backgroundColor: RIVALS_PATTERN_HEX }} />
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                <span className="w-3 h-3 rounded-sm border border-white/20" style={{ backgroundColor: RIVALS_PATTERN_HEX }} />
                 Pattern {RIVALS_PATTERN_HEX}
               </span>
             </div>
@@ -452,7 +454,7 @@ export function TextureEditor({
                     activeTexture.filterMode === 'nearest' ? 'linear' : 'nearest',
                   )
                 }
-                className="px-2.5 py-1 rounded-md border border-white/[0.1] bg-[#0D0D0F] hover:bg-[#1E1E22] disabled:opacity-40 text-zinc-200 font-medium cursor-pointer"
+                className="px-2.5 py-1 fl-btn-secondary disabled:opacity-40 text-xs cursor-pointer"
               >
                 Filter: {activeTexture.filterMode === 'nearest' ? 'Nearest' : 'Linear'}
               </button>
@@ -460,9 +462,9 @@ export function TextureEditor({
               <button
                 type="button"
                 onClick={() => setShowShifted((v) => !v)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-white/[0.1] bg-[#0D0D0F] hover:bg-[#1E1E22] text-zinc-200 font-medium cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 fl-btn-secondary text-xs cursor-pointer"
               >
-                <Eye className="w-3.5 h-3.5" />
+                <Eye className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
                 {showShifted ? 'Shifted View' : 'Raw View'}
               </button>
             </div>

@@ -354,24 +354,10 @@ pub enum Fetched {
     Gone,
 }
 
-fn fetch_via_batch(id: u64, place: u64, allow_mesh: bool) -> Option<Vec<u8>> {
-    let payload = serde_json::json!([{
-        "requestId": id.to_string(),
-        "assetId": id,
-    }]);
-    let resp = client()
-        .post("https://assetdelivery.roblox.com/v1/assets/batch")
-        .header("User-Agent", "Roblox/WinInet")
-        .header("Roblox-Place-Id", place.to_string())
-        .json(&payload)
-        .send()
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let val: Value = serde_json::from_reader(resp).ok()?;
-    let entry = val.as_array()?.first()?;
-    let loc = entry
+fn extract_batch_location_v3(val: &Value) -> Option<&str> {
+    let assets = val.get("assets")?.as_array()?;
+    let entry = assets.first()?;
+    entry
         .get("location")
         .and_then(|v| v.as_str())
         .or_else(|| {
@@ -381,8 +367,69 @@ fn fetch_via_batch(id: u64, place: u64, allow_mesh: bool) -> Option<Vec<u8>> {
                 .and_then(|arr| arr.first())
                 .and_then(|x| x.get("location"))
                 .and_then(|v| v.as_str())
-        })?;
-    let cdn_resp = client().get(loc).send().ok()?;
+        })
+}
+
+fn extract_batch_location_v1(val: &Value) -> Option<&str> {
+    let entry = val.as_array()?.first()?;
+    entry
+        .get("location")
+        .and_then(|v| v.as_str())
+        .or_else(|| {
+            entry
+                .get("locations")
+                .and_then(|l| l.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|x| x.get("location"))
+                .and_then(|v| v.as_str())
+        })
+}
+
+fn fetch_batch_location(id: u64, place: u64) -> Option<String> {
+    let v3_payload = serde_json::json!({
+        "assets": [{
+            "requestId": id.to_string(),
+            "asset": { "assetId": id },
+            "version": { "stable": {} }
+        }]
+    });
+    if let Ok(resp) = client()
+        .post("https://assetdelivery.roblox.com/v3/assets/batch")
+        .header("User-Agent", "Roblox/WinInet")
+        .header("Roblox-Place-Id", place.to_string())
+        .json(&v3_payload)
+        .send()
+    {
+        if resp.status().is_success() {
+            if let Ok(val) = serde_json::from_reader::<_, Value>(resp) {
+                if let Some(loc) = extract_batch_location_v3(&val) {
+                    return Some(loc.to_string());
+                }
+            }
+        }
+    }
+
+    let v1_payload = serde_json::json!([{
+        "requestId": id.to_string(),
+        "assetId": id,
+    }]);
+    let resp = client()
+        .post("https://assetdelivery.roblox.com/v1/assets/batch")
+        .header("User-Agent", "Roblox/WinInet")
+        .header("Roblox-Place-Id", place.to_string())
+        .json(&v1_payload)
+        .send()
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: Value = serde_json::from_reader(resp).ok()?;
+    extract_batch_location_v1(&val).map(|s| s.to_string())
+}
+
+fn fetch_via_batch(id: u64, place: u64, allow_mesh: bool) -> Option<Vec<u8>> {
+    let loc = fetch_batch_location(id, place)?;
+    let cdn_resp = client().get(&loc).send().ok()?;
     if !cdn_resp.status().is_success() {
         return None;
     }
@@ -534,6 +581,10 @@ fn cdn_base_key(no_scheme: &str) -> Option<&str> {
         }
     }
     let trimmed = base.trim_end_matches('/');
+    let host = trimmed.split('/').next().unwrap_or("");
+    if !host.contains('.') {
+        return None;
+    }
     let lower_base = trimmed.to_ascii_lowercase();
     if lower_base.ends_with("/asset")
         || lower_base.ends_with("/assetid")

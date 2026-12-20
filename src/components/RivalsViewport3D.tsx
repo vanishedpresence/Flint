@@ -778,34 +778,34 @@ export function RivalsViewport3D({
       data-pitch={cameraReadout.pitch}
       data-sky-animated={String(skybox.animated)}
       data-tex-size={`${arenaTexture.width}x${arenaTexture.height}`}
-      className="relative w-full h-full min-h-[420px] rounded-xl overflow-hidden border border-white/[0.08] bg-[#09090B] select-none"
+      className="relative w-full h-full min-h-[420px] rounded-xl overflow-hidden border border-[var(--fl-rim)] bg-[var(--fl-well)] select-none"
     >
       <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
 
       {contextLost && (
-        <div className="absolute inset-0 flex items-center justify-center bg-[#09090B]/90 text-sm text-zinc-200">
+        <div className="absolute inset-0 flex items-center justify-center bg-[var(--fl-well)]/90 text-sm text-[var(--fl-text)]">
           Restoring WebGL preview context...
         </div>
       )}
 
-      <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-3 rounded-lg bg-[#0B0B0C]/92 border border-white/[0.12] px-3 py-1.5 text-xs text-zinc-100">
-        <span className="font-semibold text-white">
+      <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-lg bg-[#0d0f17]/82 backdrop-blur-md border border-[var(--fl-rim)] px-3 py-1.5 text-xs text-[var(--fl-text)]">
+        <span className="font-medium text-[var(--fl-text)]">
           {mode === 'skybox' ? 'RIVALS Arena Skybox' : 'RIVALS Arena 3D Map'}
         </span>
-        <span className="text-zinc-600" aria-hidden="true">/</span>
-        <span className="font-mono tabular-nums text-zinc-200">FOV {fov}°</span>
-        <span className="text-zinc-600" aria-hidden="true">/</span>
-        <span className="font-mono tabular-nums text-zinc-300">
-          Yaw {cameraReadout.yaw}° (±44° lock)
+        <span className="text-[var(--fl-muted)]" aria-hidden="true">·</span>
+        <span className="font-mono tabular-nums text-[var(--fl-text-secondary)]">FOV {fov}°</span>
+        <span className="text-[var(--fl-muted)]" aria-hidden="true">·</span>
+        <span className="font-mono tabular-nums text-[var(--fl-text-secondary)]">
+          Yaw {cameraReadout.yaw}°
         </span>
       </div>
 
-      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#111113]/95 border border-white/[0.1] px-3.5 py-2 text-xs text-zinc-300">
-        <span className="text-zinc-400">
-          Drag <strong className="text-zinc-100 font-semibold">Left or Middle Mouse</strong> to look around Arena (forward cone locked) · Scroll for <strong className="text-zinc-100 font-semibold">FOV</strong>
+      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-[#0d0f17]/86 backdrop-blur-md border border-[var(--fl-rim)] px-3.5 py-2 text-xs text-[var(--fl-text-secondary)]">
+        <span className="text-[var(--fl-muted)]">
+          Drag to orbit · Scroll for FOV
         </span>
         <div className="flex items-center gap-2.5">
-          <label htmlFor="viewport-fov-range" className="text-zinc-400 font-medium whitespace-nowrap">
+          <label htmlFor="viewport-fov-range" className="text-[var(--fl-text-secondary)] font-medium whitespace-nowrap">
             FOV
           </label>
           <input
@@ -816,7 +816,7 @@ export function RivalsViewport3D({
             step={1}
             value={fov}
             onChange={(e) => onFovChange(clampFov(Number(e.target.value)))}
-            className="w-24 accent-zinc-200 cursor-pointer"
+            className="w-24 cursor-pointer"
           />
           <button
             type="button"
@@ -826,7 +826,7 @@ export function RivalsViewport3D({
               setCameraReadout({ yaw: 0, pitch: pitchDefaultDeg });
               onFovChange(90);
             }}
-            className="px-2.5 py-1 rounded-md border border-white/[0.1] bg-[#1E1E22] hover:bg-[#27272C] text-zinc-200 font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2.5 py-1 fl-btn-secondary text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
             Reset View
           </button>

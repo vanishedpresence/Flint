@@ -114,8 +114,20 @@ impl Originals {
         std::fs::create_dir_all(&self.dir)?;
         let backup = self.backup_path(&id_hex);
         let original = Fingerprint::of(original_body);
-        if !backup.exists() {
-            std::fs::write(&backup, original_body)?;
+        let backup_valid = std::fs::read(&backup)
+            .map(|existing| {
+                let fp = Fingerprint::of(&existing);
+                fp.size == original.size && fp.md5 == original.md5
+            })
+            .unwrap_or(false);
+        if !backup_valid {
+            let tmp = backup.with_extension("tmp");
+            std::fs::write(&tmp, original_body)
+                .with_context(|| format!("writing backup temp {}", tmp.display()))?;
+            if let Err(e) = std::fs::rename(&tmp, &backup) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e).with_context(|| format!("committing backup {}", backup.display()));
+            }
         }
         let replacement = Fingerprint::of(replacement_body);
         let kind = self
@@ -144,11 +156,19 @@ impl Originals {
         if !rec.dir.as_os_str().is_empty() && rec.dir != store.dir {
             return Ok(false);
         }
-        if let Ok(current_body) = store.read_body(id) {
-            let cur_fp = Fingerprint::of(&current_body);
-            if cur_fp.md5 == rec.replacement.md5 && cur_fp.size == rec.replacement.size {
-                if let Ok(orig) = self.original_body(id) {
-                    let _ = store.replace_body(id, &orig);
+        match store.read_body(id) {
+            Ok(current_body) => {
+                let cur_fp = Fingerprint::of(&current_body);
+                if cur_fp.md5 == rec.replacement.md5 && cur_fp.size == rec.replacement.size {
+                    let orig = self.original_body(id)?;
+                    // Preserve backup and ledger record if restoring fails (e.g. transient file lock).
+                    store.replace_body(id, &orig)?;
+                }
+            }
+            Err(_) => {
+                // Only clean up ledger/backup when the entry is genuinely absent from the index.
+                if store.entry(id).is_ok() {
+                    return Ok(false);
                 }
             }
         }

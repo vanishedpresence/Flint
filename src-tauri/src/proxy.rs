@@ -672,25 +672,45 @@ fn build_payload_response(
     range_header: Option<&str>,
 ) -> Response<Full<Bytes>> {
     let total = raw_bytes.len();
-    if let Some((start, end)) = parse_byte_range(range_header, total) {
-        let slice = &raw_bytes[start..=end];
-        let mut builder = Response::builder()
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header("Content-Type", content_type)
-            .header("Accept-Ranges", "bytes")
-            .header("Content-Range", format!("bytes {}-{}/{}", start, end, total))
-            .header("Content-Length", slice.len().to_string())
-            .header("roblox-assetid", asset_id)
-            .header("Cache-Control", "no-store");
-        if let Some(tid) = asset_type_id {
-            builder = builder.header("roblox-assettypeid", tid);
+    if let Some(raw_range) = range_header {
+        let trimmed = raw_range.trim();
+        if trimmed.to_ascii_lowercase().starts_with("bytes=") {
+            match parse_byte_range(Some(trimmed), total) {
+                Some((start, end)) => {
+                    let slice = &raw_bytes[start..=end];
+                    let mut builder = Response::builder()
+                        .status(StatusCode::PARTIAL_CONTENT)
+                        .header("Content-Type", content_type)
+                        .header("Accept-Ranges", "bytes")
+                        .header("Content-Range", format!("bytes {}-{}/{}", start, end, total))
+                        .header("Content-Length", slice.len().to_string())
+                        .header("roblox-assetid", asset_id)
+                        .header("Cache-Control", "no-store");
+                    if let Some(tid) = asset_type_id {
+                        builder = builder.header("roblox-assettypeid", tid);
+                    }
+                    let body = if is_head {
+                        Bytes::new()
+                    } else {
+                        Bytes::copy_from_slice(slice)
+                    };
+                    return builder.body(Full::new(body)).unwrap();
+                }
+                None => {
+                    let mut builder = Response::builder()
+                        .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                        .header("Content-Range", format!("bytes */{}", total))
+                        .header("Accept-Ranges", "bytes")
+                        .header("Content-Length", "0")
+                        .header("roblox-assetid", asset_id)
+                        .header("Cache-Control", "no-store");
+                    if let Some(tid) = asset_type_id {
+                        builder = builder.header("roblox-assettypeid", tid);
+                    }
+                    return builder.body(Full::new(Bytes::new())).unwrap();
+                }
+            }
         }
-        let body = if is_head {
-            Bytes::new()
-        } else {
-            Bytes::copy_from_slice(slice)
-        };
-        return builder.body(Full::new(body)).unwrap();
     }
 
     let mut builder = Response::builder()
@@ -1822,5 +1842,23 @@ mod tests {
         assert_eq!(assets[0].get("assetId").and_then(|v| v.as_u64()), Some(12307734932));
         assert_eq!(assets[0].get("assetTypeId").and_then(|v| v.as_u64()), Some(4));
         assert_eq!(assets[0].get("versionNumber").and_then(|v| v.as_u64()), Some(1));
+    }
+
+    #[test]
+    fn build_payload_response_returns_416_for_unsatisfiable_range() {
+        let data = b"abcdef";
+        let resp_ok = build_payload_response(data, "application/octet-stream", "1", None, false, Some("bytes=1-3"));
+        assert_eq!(resp_ok.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            resp_ok.headers().get("content-range").and_then(|v| v.to_str().ok()),
+            Some("bytes 1-3/6")
+        );
+
+        let resp_oob = build_payload_response(data, "application/octet-stream", "1", None, false, Some("bytes=99-120"));
+        assert_eq!(resp_oob.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(
+            resp_oob.headers().get("content-range").and_then(|v| v.to_str().ok()),
+            Some("bytes */6")
+        );
     }
 }

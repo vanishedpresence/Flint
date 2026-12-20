@@ -119,25 +119,25 @@ export function ProfilesModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#06070b]/80 backdrop-blur-sm flex items-center justify-center p-4"
       role="presentation"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="profiles-modal-title"
-        className="w-full max-w-2xl rounded-xl bg-[#111113] border border-white/[0.12] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        className="w-full max-w-2xl rounded-xl bg-[#141620] border border-[var(--fl-rim-strong)] shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-4">
+        <div className="px-5 py-4 border-b border-[var(--fl-rim)] flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Layers className="w-4.5 h-4.5 text-zinc-300 shrink-0" />
+            <Layers className="w-4.5 h-4.5 text-[var(--fl-accent)] shrink-0" />
             <div className="min-w-0">
-              <h2 id="profiles-modal-title" className="text-base font-semibold text-white">
+              <h2 id="profiles-modal-title" className="text-base font-semibold text-[var(--fl-text)]">
                 Flint Profiles
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Auto-saves on every edit and before closing. Export or import <span className="font-mono">.flint.json</span> setups anytime.
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+                Auto-saves on every edit. Export or import <span className="font-mono text-[var(--fl-text-secondary)]">.flint.json</span> setups anytime.
               </p>
             </div>
           </div>
@@ -146,19 +146,19 @@ export function ProfilesModal({
             type="button"
             aria-label="Close profiles manager"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-[var(--fl-muted)] hover:text-[var(--fl-text)] hover:bg-[rgba(220,230,255,0.06)] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Active Profile Action Bar */}
-        <div className="px-5 py-3 bg-[#161618] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3 bg-[var(--fl-panel)] border-b border-[var(--fl-rim)] flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-xs text-zinc-400">
-              Active Profile: <span className="text-zinc-100 font-semibold">{activeProfile?.name}</span>
+            <div className="text-xs text-[var(--fl-muted)]">
+              Active Profile: <span className="text-[var(--fl-text)] font-semibold">{activeProfile?.name}</span>
             </div>
-            <div className="text-[11px] font-mono tabular-nums text-emerald-400/90 mt-0.5">
+            <div className="text-[11px] font-mono tabular-nums text-[#5ce0a0] mt-0.5">
               Auto-saved · {formatSavedTime(lastSavedAt ?? activeProfile?.updatedAt ?? null)}
             </div>
           </div>
@@ -167,7 +167,7 @@ export function ProfilesModal({
             <button
               type="button"
               onClick={handleManualSave}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap"
+              className="fl-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap"
             >
               <Save className="w-3.5 h-3.5" />
               Save Now
@@ -184,18 +184,18 @@ export function ProfilesModal({
                   });
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
+              className="fl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 text-zinc-300" />
+              <Download className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
               Export Active
             </button>
 
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap"
+              className="fl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer whitespace-nowrap"
             >
-              <Upload className="w-3.5 h-3.5 text-zinc-300" />
+              <Upload className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
               Import JSON
             </button>
 
@@ -214,10 +214,10 @@ export function ProfilesModal({
         </div>
 
         {/* Create New Profile Form */}
-        <div className="px-5 py-3.5 border-b border-white/[0.08] bg-[#0D0D0F]/60 space-y-2.5">
+        <div className="px-5 py-3.5 border-b border-[var(--fl-rim)] bg-[var(--fl-well)]/60 space-y-2.5">
           <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
             <div className="flex-1 min-w-0">
-              <label htmlFor="new-profile-name" className="block text-xs font-medium text-zinc-300 mb-1">
+              <label htmlFor="new-profile-name" className="block text-xs font-medium text-[var(--fl-text-secondary)] mb-1">
                 New Profile Name
               </label>
               <input
@@ -229,26 +229,26 @@ export function ProfilesModal({
                   if (e.key === 'Enter') handleCreate();
                 }}
                 placeholder={`e.g. ${ANIMATED_SKY_PRESETS[1]?.name || 'Comp'} Setup`}
-                className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.12] px-3 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-zinc-400"
+                className="fl-input w-full px-3 py-1.5 text-xs"
               />
             </div>
 
             <button
               type="button"
               onClick={handleCreate}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0 h-[32px]"
+              className="fl-btn-secondary inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs cursor-pointer whitespace-nowrap shrink-0 h-[32px]"
             >
               <Plus className="w-3.5 h-3.5" />
               Add Profile
             </button>
           </div>
 
-          <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 text-xs text-[var(--fl-muted)] hover:text-[var(--fl-text-secondary)] transition-colors cursor-pointer select-none">
             <input
               type="checkbox"
               checked={copyCurrent}
               onChange={(e) => setCopyCurrent(e.target.checked)}
-              className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+              className="rounded"
             />
             Copy current skybox, texture, SFX, and FFlags into new profile
           </label>
@@ -259,8 +259,8 @@ export function ProfilesModal({
             role="status"
             className={`mx-5 mt-3 rounded-lg border px-3 py-2 text-xs flex items-center justify-between gap-2 ${
               feedback.ok
-                ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-200'
-                : 'bg-rose-950/50 border-rose-500/30 text-rose-200'
+                ? 'bg-[#5ce0a0]/[0.08] border-[#5ce0a0]/25 text-[#9eecc5]'
+                : 'bg-rose-500/10 border-rose-400/25 text-rose-200'
             }`}
           >
             <span>{feedback.text}</span>
@@ -268,15 +268,15 @@ export function ProfilesModal({
               type="button"
               aria-label="Dismiss profile message"
               onClick={() => setFeedback(null)}
-              className="p-0.5 rounded hover:bg-white/[0.08] cursor-pointer"
+              className="p-0.5 rounded hover:bg-[rgba(220,230,255,0.08)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Saved Profiles List */}
-        <div className="flex-1 overflow-y-auto px-5 py-3.5 space-y-2">
+        {/* Saved Profiles List — clean hairline rows */}
+        <div className="flex-1 overflow-y-auto divide-y divide-[var(--fl-rim)]">
           {profiles.map((profile) => {
             const isActive = profile.id === activeProfile?.id;
             const isEditing = editingId === profile.id;
@@ -284,10 +284,10 @@ export function ProfilesModal({
             return (
               <div
                 key={profile.id}
-                className={`rounded-lg border p-3 transition-colors ${
+                className={`px-5 py-3 transition-colors ${
                   isActive
-                    ? 'bg-white/[0.07] border-zinc-300'
-                    : 'bg-[#161618] border-white/[0.08] hover:border-white/[0.16]'
+                    ? 'bg-[var(--fl-accent-soft)]'
+                    : 'hover:bg-[rgba(220,230,255,0.025)]'
                 }`}
               >
                 {isEditing ? (
@@ -306,7 +306,7 @@ export function ProfilesModal({
                           setEditingId(null);
                         }
                       }}
-                      className="flex-1 rounded-md bg-[#0D0D0F] border border-zinc-400 px-2.5 py-1 text-xs text-white focus:outline-none"
+                      className="fl-input flex-1 px-2.5 py-1 text-xs"
                     />
                     <button
                       type="button"
@@ -317,7 +317,7 @@ export function ProfilesModal({
                           setEditingId(null);
                         }
                       }}
-                      className="p-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 cursor-pointer"
+                      className="fl-btn-primary p-1.5 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -325,7 +325,7 @@ export function ProfilesModal({
                       type="button"
                       aria-label={`Cancel rename ${profile.name}`}
                       onClick={() => setEditingId(null)}
-                      className="p-1.5 rounded-md bg-[#1E1E22] hover:bg-[#27272C] text-zinc-300 cursor-pointer"
+                      className="fl-btn-secondary p-1.5 cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -343,16 +343,17 @@ export function ProfilesModal({
                       className="flex-1 min-w-0 text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-white truncate">
+                        <span className="text-xs font-semibold text-[var(--fl-text)] truncate">
                           {profile.name}
                         </span>
                         {isActive && (
-                          <span className="px-1.5 py-0.5 rounded bg-zinc-200/15 border border-white/25 text-[10px] font-medium text-zinc-100 shrink-0">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--fl-accent)] shrink-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--fl-accent)]" />
                             Active
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-zinc-400 truncate mt-0.5">
+                      <div className="text-[11px] text-[var(--fl-muted)] truncate mt-0.5">
                         {summarizeProfile(profile)}
                       </div>
                     </button>
@@ -366,7 +367,7 @@ export function ProfilesModal({
                           onExportProfile(profile.id);
                           setFeedback({ ok: true, text: `Exported "${profile.name}" JSON.` });
                         }}
-                        className="p-1.5 rounded-md hover:bg-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                        className="p-1.5 rounded-md hover:bg-[rgba(220,230,255,0.08)] text-[var(--fl-muted)] hover:text-[var(--fl-text)] transition-colors cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                       </button>
@@ -379,7 +380,7 @@ export function ProfilesModal({
                           setEditingId(profile.id);
                           setEditDraft(profile.name);
                         }}
-                        className="p-1.5 rounded-md hover:bg-white/[0.08] text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                        className="p-1.5 rounded-md hover:bg-[rgba(220,230,255,0.08)] text-[var(--fl-muted)] hover:text-[var(--fl-text)] transition-colors cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -397,7 +398,7 @@ export function ProfilesModal({
                           onDeleteProfile(profile.id);
                           setFeedback({ ok: true, text: `Deleted profile "${profile.name}".` });
                         }}
-                        className="p-1.5 rounded-md hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        className="p-1.5 rounded-md hover:bg-rose-500/15 text-[var(--fl-muted)] hover:text-rose-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

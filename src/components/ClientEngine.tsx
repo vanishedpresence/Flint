@@ -379,14 +379,14 @@ export function ClientEngine({
     <div className="space-y-5">
       {/* Top Row: Background Service + FFlags */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <section aria-labelledby="engine-host-heading" className="lg:col-span-7 rounded-xl bg-[#161618] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+        <section aria-labelledby="engine-host-heading" className="lg:col-span-7 fl-panel p-5 flex flex-col justify-between gap-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <h2 id="engine-host-heading" className="text-base font-semibold text-white">
-                Flint Desktop Background Engine
+              <h2 id="engine-host-heading" className="text-base font-semibold text-[var(--fl-text)]">
+                Desktop Engine
               </h2>
-              <p className="text-xs text-zinc-400 mt-1">
-                Controls all active D3D11 sky shaders, native-resolution textures, WAV audio, and FFlags. Quitting Flint closes Roblox and automatically restores vanilla files.
+              <p className="text-xs text-[var(--fl-muted)] mt-1">
+                Manages D3D11 sky shaders, arena textures, WAV audio overrides, and FFlags. Quitting Flint closes Roblox and restores vanilla files.
               </p>
             </div>
             <button
@@ -394,75 +394,75 @@ export function ClientEngine({
               onClick={() => fetchHostStatus(false)}
               disabled={loadingStatus}
               aria-label="Scan local Roblox client"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors cursor-pointer shrink-0"
+              className="fl-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs cursor-pointer shrink-0 disabled:opacity-50"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               Scan PC
             </button>
           </div>
 
-          {/* Engine Diagnostics Strip */}
+          {/* Engine Diagnostics Strip — flattened hairline layout */}
           <div
             data-testid="engine-diagnostics-strip"
-            className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-lg bg-[#0D0D0F] border border-white/[0.08] p-3 text-xs"
+            className="grid grid-cols-2 sm:grid-cols-4 border-y border-[var(--fl-rim)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--fl-rim)] text-xs"
           >
-            <div>
-              <div className="text-zinc-400 text-[11px] flex items-center gap-1">
-                <Activity className="w-3 h-3 text-zinc-300" />
+            <div className="py-2.5 sm:pr-3">
+              <div className="text-[var(--fl-muted)] text-[11px] flex items-center gap-1.5">
+                <Activity className="w-3 h-3" />
                 Proxy Listener
               </div>
               <div className="font-mono font-medium mt-1">
                 {runningInTauri ? (
-                  <span className={proxySummary.online ? 'text-emerald-400' : 'text-amber-300'}>
+                  <span className={proxySummary.online ? 'text-[#5ce0a0]' : 'text-[#e6b450]'}>
                     {proxySummary.label}
                   </span>
                 ) : (
-                  <span className="text-zinc-300">Desktop Only</span>
+                  <span className="text-[var(--fl-text-secondary)]">Desktop Only</span>
                 )}
               </div>
             </div>
-            <div>
-              <div className="text-zinc-400 text-[11px]">Hosts Redirect</div>
+            <div className="py-2.5 sm:px-3">
+              <div className="text-[var(--fl-muted)] text-[11px]">Hosts Redirect</div>
               <div className="font-mono font-medium mt-1">
                 {runningInTauri ? (
                   hostStatus?.hostsActive ? (
-                    <span className="text-emerald-400">Active</span>
+                    <span className="text-[#5ce0a0]">Active</span>
                   ) : (
-                    <span className="text-zinc-400">Standby</span>
+                    <span className="text-[var(--fl-muted)]">Standby</span>
                   )
                 ) : (
-                  <span className="text-zinc-400">Windows Hosts</span>
+                  <span className="text-[var(--fl-text-secondary)]">Windows Hosts</span>
                 )}
               </div>
             </div>
-            <div>
-              <div className="text-zinc-400 text-[11px]">rbx-storage.db</div>
+            <div className="py-2.5 sm:px-3">
+              <div className="text-[var(--fl-muted)] text-[11px]">rbx-storage.db</div>
               <div className="font-mono font-medium mt-1">
                 {hostStatus?.hasStorageDb ? (
-                  <span className="text-emerald-400">Detected</span>
+                  <span className="text-[#5ce0a0]">Detected</span>
                 ) : (
-                  <span className="text-zinc-400">Pending Scan</span>
+                  <span className="text-[var(--fl-muted)]">Pending Scan</span>
                 )}
               </div>
             </div>
-            <div>
-              <div className="text-zinc-400 text-[11px]">Audio Rules</div>
-              <div className="font-mono font-medium mt-1 text-zinc-200">
-                {activeSoundCount > 0 ? `${activeSoundCount} slot(s) armed` : 'NONE (Vanilla)'}
+            <div className="py-2.5 sm:pl-3">
+              <div className="text-[var(--fl-muted)] text-[11px]">Audio Rules</div>
+              <div className="font-mono tabular-nums font-medium mt-1 text-[var(--fl-text)]">
+                {activeSoundCount > 0 ? `${activeSoundCount} slot(s) armed` : 'Vanilla'}
               </div>
             </div>
           </div>
 
           {runningInTauri && proxySummary.detail && (
-            <div className="rounded-lg bg-amber-950/40 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+            <div className="rounded-lg bg-[#e6b450]/[0.08] border border-[#e6b450]/25 px-3 py-2 text-xs text-[#f0cf88]">
               {proxySummary.detail}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-white/[0.08] pb-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-[var(--fl-rim)] pb-3.5">
             <div>
-              <div className="text-xs text-zinc-400">Runtime Mode</div>
-              <div className="text-xs font-mono font-medium text-zinc-100 mt-1">
+              <div className="text-[11px] text-[var(--fl-muted)]">Runtime Mode</div>
+              <div className="text-xs font-mono font-medium text-[var(--fl-text)] mt-1">
                 {runningInTauri
                   ? `Flint.exe (Port ${hostStatus?.proxyPort === 443 ? '443' : 'Offline'})`
                   : backgroundService.minimizeToTray
@@ -471,107 +471,107 @@ export function ClientEngine({
               </div>
             </div>
             <div>
-              <div className="text-xs text-zinc-400">Roblox Version</div>
-              <div className="text-xs font-mono font-medium text-zinc-100 mt-1 truncate">
+              <div className="text-[11px] text-[var(--fl-muted)]">Roblox Version</div>
+              <div className="text-xs font-mono font-medium text-[var(--fl-text)] mt-1 truncate">
                 {hostStatus?.robloxVersion || (hostStatus?.detected ? hostStatus.robloxDir : 'Checked at Windows launch')}
               </div>
             </div>
             <div>
-              <div className="text-xs text-zinc-400">Active Shader</div>
-              <div className="text-xs font-mono font-medium text-zinc-100 mt-1">
-                {skyActive ? `${skybox.name} (${(skybox.animationSpeed ?? 1.0).toFixed(2)}x)` : 'NONE (Vanilla)'}
+              <div className="text-[11px] text-[var(--fl-muted)]">Active Shader</div>
+              <div className="text-xs font-mono font-medium text-[var(--fl-text)] mt-1">
+                {skyActive ? `${skybox.name} (${(skybox.animationSpeed ?? 1.0).toFixed(2)}x)` : 'Vanilla'}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-zinc-300">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-[var(--fl-text-secondary)]">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 checked={backgroundService.runInBackground}
                 onChange={(e) => onUpdateBackgroundService({ runInBackground: e.target.checked })}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               Keep Flint running in background
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 checked={backgroundService.minimizeToTray}
                 onChange={(e) => onUpdateBackgroundService({ minimizeToTray: e.target.checked })}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               Minimize window to system tray
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 checked={backgroundService.launchAtStartup}
                 onChange={(e) => onUpdateBackgroundService({ launchAtStartup: e.target.checked })}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               Start automatically with Windows
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 checked={backgroundService.autoClearCache}
                 onChange={(e) => onUpdateBackgroundService({ autoClearCache: e.target.checked })}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               Flush stale HTTP download cache (preserves patched storage)
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 checked={backgroundService.syncPlatformContent}
                 onChange={(e) => onUpdateBackgroundService({ syncPlatformContent: e.target.checked })}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               Sync PlatformContent sky textures on apply
             </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
+            <label className="inline-flex items-center gap-2 cursor-pointer hover:text-[var(--fl-text)] transition-colors">
               <input
                 type="checkbox"
                 data-testid="toggle-remove-arms"
                 checked={removeArms}
                 onChange={(e) => onToggleRemoveArms(e.target.checked)}
-                className="rounded border-white/20 bg-[#0D0D0F] accent-zinc-200"
+                className="rounded"
               />
               <span>
-                Remove Arms <span className="font-mono text-[11px] text-zinc-400">(12307734932, 12307583853)</span>
+                Remove Arms <span className="font-mono text-[11px] text-[var(--fl-muted)]">(12307734932, 12307583853)</span>
               </span>
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             {runningInTauri ? (
               <>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={handleApplyLocalHost}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="fl-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <ShieldCheck className="w-4 h-4" />
-                  Apply to Roblox Now
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Apply to Roblox
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={handleFlushAudioCache}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] disabled:opacity-50 text-xs font-medium text-zinc-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="fl-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Volume2 className="w-3.5 h-3.5 text-zinc-300" />
-                  Flush Audio Cache &amp; Re-Sync
+                  <Volume2 className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
+                  Flush Audio &amp; Re-Sync
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={handleRestoreVanilla}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/[0.1] bg-[#0D0D0F] hover:bg-[#1E1E22] disabled:opacity-50 text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="fl-btn-ghost inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
+                  <RotateCcw className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
                   Restore Vanilla
                 </button>
               </>
@@ -581,19 +581,19 @@ export function ClientEngine({
                   type="button"
                   disabled={busyAction}
                   onClick={handleDownloadDesktopApp}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="fl-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Download className="w-4 h-4" />
-                  Download Flint (.zip + .bat)
+                  <Download className="w-3.5 h-3.5" />
+                  Download Flint (.zip)
                 </button>
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={handleFlushAudioCache}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] disabled:opacity-50 text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="fl-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Volume2 className="w-3.5 h-3.5 text-zinc-300" />
-                  Flush Audio Cache &amp; Re-Sync
+                  <Volume2 className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
+                  Flush Audio &amp; Re-Sync
                 </button>
               </>
             )}
@@ -602,20 +602,20 @@ export function ClientEngine({
                 type="button"
                 disabled={busyAction}
                 onClick={handleApplyLocalHost}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] disabled:opacity-50 text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="fl-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <ShieldCheck className="w-4 h-4 text-zinc-300" />
-                Apply to Local Roblox
+                <ShieldCheck className="w-3.5 h-3.5 text-[var(--fl-text-secondary)]" />
+                Apply Locally
               </button>
             )}
             <button
               type="button"
               disabled={busyAction}
               onClick={handlePatchSelectedFolder}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-white/[0.1] bg-[#0D0D0F] hover:bg-[#1E1E22] disabled:opacity-50 text-xs font-medium text-zinc-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="fl-btn-ghost inline-flex items-center gap-1.5 px-3 py-2 text-xs disabled:opacity-50 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <FolderOpen className="w-4 h-4 text-zinc-400" />
-              Select Roblox Folder
+              <FolderOpen className="w-3.5 h-3.5 text-[var(--fl-muted)]" />
+              Select Folder
             </button>
           </div>
 
@@ -623,8 +623,8 @@ export function ClientEngine({
             <div
               className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
                 actionFeedback.ok
-                  ? 'bg-emerald-950/50 border-emerald-500/30 text-emerald-200'
-                  : 'bg-amber-950/50 border-amber-500/30 text-amber-200'
+                  ? 'bg-[#5ce0a0]/[0.08] border-[#5ce0a0]/25 text-[#9eecc5]'
+                  : 'bg-[#e6b450]/[0.08] border-[#e6b450]/25 text-[#f0cf88]'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -634,22 +634,22 @@ export function ClientEngine({
         </section>
 
         {/* ClientAppSettings.json FFlags Editor */}
-        <section aria-labelledby="engine-fflags-heading" className="lg:col-span-5 rounded-xl bg-[#161618] border border-white/[0.08] p-5 space-y-3">
+        <section aria-labelledby="engine-fflags-heading" className="lg:col-span-5 fl-panel p-5 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 id="engine-fflags-heading" className="text-sm font-semibold text-white">
+              <h2 id="engine-fflags-heading" className="text-sm font-semibold text-[var(--fl-text)]">
                 ClientAppSettings FFlags
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
-                Applied directly to active Roblox Version/ClientSettings.
+              <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+                Written directly to active Roblox ClientSettings.
               </p>
             </div>
-            <Wrench className="w-4 h-4 text-zinc-500" />
+            <Wrench className="w-4 h-4 text-[var(--fl-muted)]" />
           </div>
 
-          <div className="space-y-2.5 pt-1">
+          <div className="space-y-3 pt-1">
             <div>
-              <label htmlFor="fflag-fps" className="block text-xs text-zinc-400 mb-1">
+              <label htmlFor="fflag-fps" className="block text-xs text-[var(--fl-text-secondary)] mb-1">
                 DFIntTaskSchedulerTargetFps
               </label>
               <input
@@ -659,19 +659,19 @@ export function ClientEngine({
                 max={999}
                 value={Number(fflags.DFIntTaskSchedulerTargetFps ?? 240)}
                 onChange={(e) => onUpdateFflag('DFIntTaskSchedulerTargetFps', Number(e.target.value) || 240)}
-                className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-1.5 text-xs font-mono tabular-nums text-zinc-100 focus:outline-none focus:border-zinc-400"
+                className="fl-input w-full px-3 py-1.5 text-xs font-mono tabular-nums"
               />
             </div>
 
             <div>
-              <label htmlFor="fflag-texq" className="block text-xs text-zinc-400 mb-1">
+              <label htmlFor="fflag-texq" className="block text-xs text-[var(--fl-text-secondary)] mb-1">
                 DFIntTextureQualityOverride
               </label>
               <select
                 id="fflag-texq"
                 value={Number(fflags.DFIntTextureQualityOverride ?? 3)}
                 onChange={(e) => onUpdateFflag('DFIntTextureQualityOverride', Number(e.target.value))}
-                className="w-full rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-1.5 text-xs font-mono text-zinc-100"
+                className="fl-input w-full px-3 py-1.5 text-xs font-mono"
               >
                 <option value={0}>0 (Lowest)</option>
                 <option value={1}>1 (Low)</option>
@@ -680,25 +680,25 @@ export function ClientEngine({
               </select>
             </div>
 
-            <label className="flex items-center justify-between gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
-              <span className="font-mono">FFlagRenderNoLowVRAMFallback</span>
-              <input
-                type="checkbox"
-                checked={Boolean(fflags.FFlagRenderNoLowVRAMFallback)}
-                onChange={(e) => onUpdateFflag('FFlagRenderNoLowVRAMFallback', e.target.checked)}
-                className="accent-zinc-200"
-              />
-            </label>
+            <div className="border-t border-[var(--fl-rim)] pt-2 divide-y divide-[var(--fl-rim)]">
+              <label className="flex items-center justify-between gap-2 py-2.5 text-xs text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)] cursor-pointer transition-colors">
+                <span className="font-mono">FFlagRenderNoLowVRAMFallback</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(fflags.FFlagRenderNoLowVRAMFallback)}
+                  onChange={(e) => onUpdateFflag('FFlagRenderNoLowVRAMFallback', e.target.checked)}
+                />
+              </label>
 
-            <label className="flex items-center justify-between gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-2 text-xs text-zinc-200 cursor-pointer">
-              <span className="font-mono">FFlagDebugGraphicsDisableDirect3D11</span>
-              <input
-                type="checkbox"
-                checked={Boolean(fflags.FFlagDebugGraphicsDisableDirect3D11)}
-                onChange={(e) => onUpdateFflag('FFlagDebugGraphicsDisableDirect3D11', e.target.checked)}
-                className="accent-zinc-200"
-              />
-            </label>
+              <label className="flex items-center justify-between gap-2 py-2.5 text-xs text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)] cursor-pointer transition-colors">
+                <span className="font-mono">FFlagDebugGraphicsDisableDirect3D11</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(fflags.FFlagDebugGraphicsDisableDirect3D11)}
+                  onChange={(e) => onUpdateFflag('FFlagDebugGraphicsDisableDirect3D11', e.target.checked)}
+                />
+              </label>
+            </div>
           </div>
         </section>
       </div>
@@ -707,25 +707,25 @@ export function ClientEngine({
       <CustomFflagsPanel config={customFflags} onChange={onUpdateCustomFflags} />
 
       {/* Active Asset Replacement Rules Table */}
-      <section aria-labelledby="engine-rules-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-4">
+      <section aria-labelledby="engine-rules-heading" className="fl-panel overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[var(--fl-rim)] flex items-center justify-between gap-4">
           <div>
-            <h2 id="engine-rules-heading" className="text-sm font-semibold text-white">
-              Active Flint Overrides
+            <h2 id="engine-rules-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+              Active Overrides
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Live interception and D3D11 shader rules managed by Flint whenever Roblox is running.
+            <p className="text-xs text-[var(--fl-muted)] mt-0.5">
+              Live interception and D3D11 shader rules applied while Roblox runs.
             </p>
           </div>
-          <span className="text-xs font-mono tabular-nums text-zinc-400">
-            {manifest.rules.length} active rules
+          <span className="text-xs font-mono tabular-nums text-[var(--fl-muted)]">
+            {manifest.rules.length} active
           </span>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0D0D0F] border-b border-white/[0.08] text-zinc-400 font-medium">
+              <tr className="bg-[var(--fl-well)]/70 border-b border-[var(--fl-rim)] text-[var(--fl-muted)] font-medium">
                 <th className="py-2.5 px-4">Rule Name</th>
                 <th className="py-2.5 px-4">Category</th>
                 <th className="py-2.5 px-4">Mode</th>
@@ -734,26 +734,26 @@ export function ClientEngine({
                 <th className="py-2.5 px-4 text-right">Status</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-[var(--fl-rim)]">
               {manifest.rules.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 px-4 text-center text-xs font-mono text-zinc-500">
+                  <td colSpan={6} className="py-6 px-4 text-center text-xs font-mono text-[var(--fl-muted)]">
                     All categories set to NONE — Roblox runs in clean vanilla mode.
                   </td>
                 </tr>
               ) : (
                 manifest.rules.map((rule) => (
-                  <tr key={rule.name} className="hover:bg-white/[0.03]">
-                    <td className="py-2.5 px-4 font-semibold text-zinc-100">{rule.name}</td>
-                    <td className="py-2.5 px-4 text-zinc-400 capitalize">{rule.category}</td>
-                    <td className="py-2.5 px-4 font-mono text-zinc-300">{rule.mode}</td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-400 max-w-[220px] truncate">
+                  <tr key={rule.name} className="hover:bg-[rgba(220,230,255,0.03)] transition-colors">
+                    <td className="py-2.5 px-4 font-semibold text-[var(--fl-text)]">{rule.name}</td>
+                    <td className="py-2.5 px-4 text-[var(--fl-text-secondary)] capitalize">{rule.category}</td>
+                    <td className="py-2.5 px-4 font-mono text-[var(--fl-text-secondary)]">{rule.mode}</td>
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--fl-muted)] max-w-[220px] truncate">
                       {rule.replace_ids.join(', ')}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-zinc-400 max-w-[240px] truncate">
+                    <td className="py-2.5 px-4 font-mono text-[var(--fl-muted)] max-w-[240px] truncate">
                       {rule.local_files[0] || (rule.mode === 'strip_mesh' ? 'Degenerate FileMesh v2' : 'Silent PCM WAV')}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-medium text-emerald-400">Active</td>
+                    <td className="py-2.5 px-4 text-right font-medium text-[#5ce0a0]">Active</td>
                   </tr>
                 ))
               )}
@@ -762,8 +762,8 @@ export function ClientEngine({
         </div>
 
         {/* Quick Toggle Strip */}
-        <div className="px-5 py-3 bg-[#0D0D0F] border-t border-white/[0.08] flex flex-wrap items-center gap-2 text-xs">
-          <span className="text-zinc-400 font-medium mr-1">Quick Slot Toggles:</span>
+        <div className="px-5 py-3 bg-[var(--fl-well)]/60 border-t border-[var(--fl-rim)] flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[var(--fl-muted)] font-medium mr-1">Quick Slot Toggles:</span>
           {sounds.map((s) => {
             const active = s.enabled && s.presetId !== 'none';
             return (
@@ -778,8 +778,8 @@ export function ClientEngine({
                 }
                 className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                   active
-                    ? 'bg-white/[0.08] border-zinc-300 text-zinc-100'
-                    : 'bg-[#161618] border-white/[0.08] text-zinc-400 hover:border-white/[0.2]'
+                    ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)]'
+                    : 'bg-transparent border-[var(--fl-rim)] text-[var(--fl-muted)] hover:border-[var(--fl-rim-strong)] hover:text-[var(--fl-text-secondary)]'
                 }`}
               >
                 {s.label}: {active ? 'On' : 'NONE'}

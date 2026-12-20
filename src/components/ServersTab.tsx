@@ -234,26 +234,23 @@ export function ServersTab({
   );
 
   return (
-    <div className="space-y-5">
-      {/* Header Card with Live ROBLOX RIVALS Logo + Live Session Tracker */}
-      <section
-        aria-labelledby="servers-heading"
-        className="rounded-xl bg-[#161618] border border-white/[0.08] p-5 space-y-4"
-      >
+    <div className="space-y-4">
+      {/* Header Panel */}
+      <section aria-labelledby="servers-heading" className="fl-panel p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <h2 id="servers-heading" className="text-base font-semibold text-white">
+              <h2 id="servers-heading" className="text-base font-semibold text-[var(--fl-text)]">
                 Servers
               </h2>
-              <span className="rounded-md bg-[#1E1E22] border border-white/[0.08] px-2 py-0.5 text-[11px] font-mono tabular-nums text-zinc-300">
-                Place ID {RIVALS_PLACE_ID}
+              <span className="text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
+              <span className="text-xs font-mono tabular-nums text-[var(--fl-muted)]">
+                Place {RIVALS_PLACE_ID}
               </span>
             </div>
 
-            {/* Current ROBLOX RIVALS Logo & Live Session Tracker below "Servers" */}
             <div className="flex flex-wrap items-center gap-3.5">
-              <div className="w-14 h-14 rounded-xl overflow-hidden bg-[#0D0D0F] border border-white/[0.12] shrink-0 flex items-center justify-center">
+              <div className="w-12 h-12 rounded-xl overflow-hidden bg-[var(--fl-well)] border border-[var(--fl-rim)] shrink-0 flex items-center justify-center">
                 <img
                   src={rivalsMeta?.iconUrl || '/assets/rivals-mark.png'}
                   alt="ROBLOX RIVALS Logo"
@@ -261,26 +258,27 @@ export function ServersTab({
                   className="w-full h-full object-cover select-none"
                 />
               </div>
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-white">ROBLOX RIVALS</span>
+                  <span className="text-sm font-semibold text-[var(--fl-text)]">ROBLOX RIVALS</span>
+                  <span className="text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
                   <span
                     data-testid="rivals-session-badge"
-                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium ${
                       gameState === 'reserved'
-                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        ? 'text-[#5ce0a0]'
                         : gameState === 'public'
-                          ? 'bg-zinc-200/15 border-zinc-400/40 text-zinc-200'
-                          : 'bg-[#0D0D0F] border-white/[0.1] text-zinc-400'
+                          ? 'text-[var(--fl-accent)]'
+                          : 'text-[var(--fl-muted)]'
                     }`}
                   >
                     <span
                       className={`w-1.5 h-1.5 rounded-full ${
                         gameState === 'reserved'
-                          ? 'bg-emerald-400'
+                          ? 'bg-[#5ce0a0]'
                           : gameState === 'public'
-                            ? 'bg-zinc-300'
-                            : 'bg-zinc-500'
+                            ? 'bg-[var(--fl-accent)]'
+                            : 'bg-[var(--fl-muted)]/60'
                       }`}
                     />
                     {gameState === 'reserved'
@@ -290,9 +288,9 @@ export function ServersTab({
                         : 'Game Idle'}
                   </span>
                 </div>
-                <p className="text-xs text-zinc-400 max-w-2xl">
+                <p className="text-xs text-[var(--fl-muted)] max-w-2xl">
                   {sessionStatus?.message ??
-                    'Find the lowest-ping ROBLOX RIVALS server by region or track your live Public / Reserved session for 1-click rejoin.'}
+                    'Find the lowest-ping server by region or track your live Public / Reserved session for 1-click rejoin.'}
                 </p>
               </div>
             </div>
@@ -304,50 +302,49 @@ export function ServersTab({
                 type="button"
                 disabled={rejoiningReserved}
                 onClick={onRejoinReserved}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1d3f33] hover:bg-[#234d3e] border border-[#3aa67e]/40 disabled:opacity-50 text-xs font-medium text-[#7feab7] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <RotateCw className={`w-3.5 h-3.5 ${rejoiningReserved ? 'animate-spin' : ''}`} />
-                1-Click Rejoin Reserved
+                Rejoin Reserved
               </button>
             )}
             <button
               type="button"
               disabled={loading}
               onClick={handleFindAndJoinBestPing}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 fl-btn-primary disabled:opacity-50 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
-              Find &amp; Join Best Ping Server
+              Join Best Ping
             </button>
             <button
               type="button"
               disabled={loading}
               onClick={() => loadServers(selectedRegion)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] disabled:opacity-50 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 fl-btn-secondary disabled:opacity-50 text-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 text-[var(--fl-muted)] ${loading ? 'animate-spin' : ''}`} />
               Refresh
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-white/[0.08]">
-          <div className="md:col-span-4 flex items-center gap-2.5 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-2 text-xs">
-            <MapPin className="w-4 h-4 text-zinc-300 shrink-0" />
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-3.5 border-t border-[var(--fl-rim)]">
+          <div className="md:col-span-4 flex items-center gap-2.5 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] px-3 py-2 text-xs">
+            <MapPin className="w-4 h-4 text-[var(--fl-muted)] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="text-zinc-400 text-[11px]">Detected Player Location</div>
-              <div className="font-mono text-zinc-100 truncate flex items-center gap-1.5 mt-0.5">
+              <div className="text-[var(--fl-muted)] text-[11px]">Detected Location</div>
+              <div className="font-mono text-[var(--fl-text)] truncate flex items-center gap-1.5 mt-0.5">
                 {userGeo?.country && <CountryFlag code={userGeo.country} />}
                 <span>
                   {userGeo
                     ? `${userGeo.city || 'Unknown'}, ${userGeo.country || '?'} (${userGeo.lat.toFixed(1)}, ${userGeo.lon.toFixed(1)})`
-                    : 'Probing approximate region...'}
+                    : 'Probing region...'}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Searchable Custom Region Dropdown with SVG Vector Flags */}
           <div className="md:col-span-5 relative" ref={dropdownRef}>
             <button
               type="button"
@@ -355,13 +352,13 @@ export function ServersTab({
               aria-haspopup="listbox"
               aria-expanded={dropdownOpen}
               onClick={() => setDropdownOpen((o) => !o)}
-              className="w-full h-full flex items-center justify-between gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] hover:border-white/[0.2] px-3 py-2 text-xs text-zinc-100 cursor-pointer transition-colors"
+              className="w-full h-full flex items-center justify-between gap-2 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] hover:border-[var(--fl-rim-strong)] px-3 py-2 text-xs text-[var(--fl-text)] cursor-pointer transition-colors"
             >
               <span className="flex items-center gap-2 min-w-0">
                 {selectedDatacenter ? (
                   <CountryFlag code={selectedDatacenter.country} />
                 ) : (
-                  <Globe className="w-4 h-4 text-zinc-300 shrink-0" />
+                  <Globe className="w-4 h-4 text-[var(--fl-muted)] shrink-0" />
                 )}
                 <span className="truncate font-medium">
                   {selectedDatacenter
@@ -372,11 +369,11 @@ export function ServersTab({
                       }`
                     : selectedRegionKey === 'all'
                       ? 'All Regions (Global Mix)'
-                      : 'Auto (Closest Regions / Best Ping)'}
+                      : 'Auto (Closest Regions)'}
                 </span>
               </span>
               <ChevronDown
-                className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                className={`w-4 h-4 text-[var(--fl-muted)] shrink-0 transition-transform ${
                   dropdownOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -386,17 +383,17 @@ export function ServersTab({
               <div
                 role="listbox"
                 aria-label="Filter by Server Region"
-                className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl bg-[#111113] border border-white/[0.12] shadow-2xl overflow-hidden"
+                className="absolute left-0 right-0 mt-1.5 z-50 rounded-xl bg-[#161822] border border-[var(--fl-rim-strong)] shadow-2xl overflow-hidden"
               >
-                <div className="p-2 border-b border-white/[0.08] flex items-center gap-2 bg-[#0D0D0F]">
-                  <Search className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <div className="p-2 border-b border-[var(--fl-rim)] flex items-center gap-2 bg-[var(--fl-well)]">
+                  <Search className="w-3.5 h-3.5 text-[var(--fl-muted)] shrink-0" />
                   <input
                     type="text"
                     value={regionQuery}
                     onChange={(e) => setRegionQuery(e.target.value)}
-                    placeholder="Filter city or country (e.g. Warsaw, PL, Frankfurt)..."
+                    placeholder="Filter city or country..."
                     autoFocus
-                    className="w-full bg-transparent text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
+                    className="w-full bg-transparent text-xs text-[var(--fl-text)] placeholder-[var(--fl-muted)] focus:outline-none"
                   />
                 </div>
                 <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.04]">
@@ -407,23 +404,23 @@ export function ServersTab({
                         role="option"
                         aria-selected={selectedRegionKey === 'auto'}
                         onClick={() => handleRegionChange('auto')}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-white/[0.06] cursor-pointer ${
-                          selectedRegionKey === 'auto' ? 'bg-white/[0.1] text-zinc-100 font-semibold' : 'text-zinc-200'
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-white/[0.05] cursor-pointer ${
+                          selectedRegionKey === 'auto' ? 'bg-[var(--fl-accent-soft)] text-[var(--fl-accent)] font-medium' : 'text-[var(--fl-text)]'
                         }`}
                       >
-                        <Globe className="w-4 h-4 text-zinc-300 shrink-0" />
-                        <span>Auto (Closest Regions / Best Ping)</span>
+                        <Globe className="w-4 h-4 shrink-0" />
+                        <span>Auto (Closest Regions)</span>
                       </button>
                       <button
                         type="button"
                         role="option"
                         aria-selected={selectedRegionKey === 'all'}
                         onClick={() => handleRegionChange('all')}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-white/[0.06] cursor-pointer ${
-                          selectedRegionKey === 'all' ? 'bg-white/[0.1] text-zinc-100 font-semibold' : 'text-zinc-200'
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-white/[0.05] cursor-pointer ${
+                          selectedRegionKey === 'all' ? 'bg-[var(--fl-accent-soft)] text-[var(--fl-accent)] font-medium' : 'text-[var(--fl-text)]'
                         }`}
                       >
-                        <Server className="w-4 h-4 text-zinc-400 shrink-0" />
+                        <Server className="w-4 h-4 shrink-0" />
                         <span>All Regions (Newest)</span>
                       </button>
                     </>
@@ -438,8 +435,8 @@ export function ServersTab({
                         role="option"
                         aria-selected={active}
                         onClick={() => handleRegionChange(key)}
-                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-white/[0.06] cursor-pointer ${
-                          active ? 'bg-white/[0.1] text-zinc-100 font-semibold' : 'text-zinc-200'
+                        className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 hover:bg-white/[0.05] cursor-pointer ${
+                          active ? 'bg-[var(--fl-accent-soft)] text-[var(--fl-accent)] font-medium' : 'text-[var(--fl-text)]'
                         }`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
@@ -449,7 +446,7 @@ export function ServersTab({
                           </span>
                         </span>
                         {dc.estimatedPingMs !== undefined && (
-                          <span className="font-mono tabular-nums text-[11px] text-zinc-400 shrink-0">
+                          <span className="font-mono tabular-nums text-[11px] text-[var(--fl-muted)] shrink-0">
                             ~{dc.estimatedPingMs} ms · {dc.distanceKm} km
                           </span>
                         )}
@@ -457,7 +454,7 @@ export function ServersTab({
                     );
                   })}
                   {filteredDatacenters.length === 0 && (
-                    <div className="px-3 py-3 text-xs text-zinc-500 text-center">
+                    <div className="px-3 py-3 text-xs text-[var(--fl-muted)] text-center">
                       No matching datacenter region.
                     </div>
                   )}
@@ -466,56 +463,49 @@ export function ServersTab({
             )}
           </div>
 
-          <label className="md:col-span-3 flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-2 text-xs text-zinc-300 cursor-pointer">
+          <label className="md:col-span-3 flex items-center gap-2 rounded-lg bg-[var(--fl-well)] border border-[var(--fl-rim)] px-3 py-2 text-xs text-[var(--fl-text-secondary)] cursor-pointer">
             <input
               type="checkbox"
               checked={closeExistingOnJoin}
               onChange={(e) => setCloseExistingOnJoin(e.target.checked)}
-              className="accent-zinc-200"
             />
-            <span>Close running Roblox before joining</span>
+            <span>Close Roblox on join</span>
           </label>
         </div>
 
-        {/* Extra Server Filters Row */}
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <label className="inline-flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-1.5 text-zinc-300 cursor-pointer">
+        <div className="flex flex-wrap items-center gap-5 text-xs text-[var(--fl-text-secondary)]">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
               checked={openSlotsOnly}
               onChange={(e) => setOpenSlotsOnly(e.target.checked)}
-              className="accent-zinc-200"
             />
             <span>Open Slots Only</span>
           </label>
-          <label className="inline-flex items-center gap-2 rounded-lg bg-[#0D0D0F] border border-white/[0.08] px-3 py-1.5 text-zinc-300 cursor-pointer">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
               checked={autoRefresh}
               onChange={(e) => setAutoRefresh(e.target.checked)}
-              className="accent-zinc-200"
             />
             <span>Auto-Refresh (15s)</span>
           </label>
         </div>
 
         {statusMsg && (
-          <div className="rounded-lg bg-[#0D0D0F] border border-white/[0.1] px-3 py-2 text-xs text-zinc-200">
+          <div className="text-xs font-mono text-[var(--fl-text-secondary)] pt-2 border-t border-[var(--fl-rim)]">
             {statusMsg}
           </div>
         )}
       </section>
 
       {/* Server List Table */}
-      <section aria-labelledby="servers-list-heading" className="rounded-xl bg-[#161618] border border-white/[0.08] overflow-hidden">
-        <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-zinc-300" />
-            <h3 id="servers-list-heading" className="text-sm font-semibold text-white">
-              Available RIVALS Instances
-            </h3>
-          </div>
-          <span className="text-xs font-mono tabular-nums text-zinc-400">
+      <section aria-labelledby="servers-list-heading" className="fl-panel overflow-hidden">
+        <div className="px-5 py-3 border-b border-[var(--fl-rim)] flex items-center justify-between gap-4">
+          <h3 id="servers-list-heading" className="text-sm font-semibold text-[var(--fl-text)]">
+            Available Instances
+          </h3>
+          <span className="text-xs font-mono tabular-nums text-[var(--fl-muted)]">
             {visibleServers.length} server{visibleServers.length === 1 ? '' : 's'}
           </span>
         </div>
@@ -523,7 +513,7 @@ export function ServersTab({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-[#0D0D0F] border-b border-white/[0.08] text-zinc-400 font-medium">
+              <tr className="bg-[var(--fl-well)] border-b border-[var(--fl-rim)] text-[var(--fl-muted)] font-medium">
                 <th className="py-2.5 px-4">Region</th>
                 <th className="py-2.5 px-4">Distance</th>
                 <th className="py-2.5 px-4">Est. Ping</th>
@@ -533,28 +523,28 @@ export function ServersTab({
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06]">
+            <tbody className="divide-y divide-[var(--fl-rim)]">
               {loading && visibleServers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 px-4 text-center text-xs text-zinc-400">
+                  <td colSpan={7} className="py-8 px-4 text-center text-xs text-[var(--fl-muted)]">
                     Querying RoValra &amp; Roblox RIVALS servers...
                   </td>
                 </tr>
               ) : visibleServers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 px-4 text-center text-xs font-mono text-zinc-500">
-                    No active servers found for this filter. Select Auto or click Refresh.
+                  <td colSpan={7} className="py-8 px-4 text-center text-xs font-mono text-[var(--fl-muted)]">
+                    No active servers found for this filter.
                   </td>
                 </tr>
               ) : (
                 visibleServers.map((srv) => (
-                  <tr key={srv.serverId} className="hover:bg-white/[0.03]">
-                    <td className="py-2.5 px-4 font-semibold text-zinc-100">
+                  <tr key={srv.serverId} className="hover:bg-white/[0.025] transition-colors">
+                    <td className="py-2.5 px-4 font-medium text-[var(--fl-text)]">
                       <span className="inline-flex items-center gap-2">
                         {(srv.country || srv.regionCode) ? (
                           <CountryFlag code={srv.regionCode || srv.country} />
                         ) : (
-                          <Globe className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                          <Globe className="w-3.5 h-3.5 text-[var(--fl-muted)] shrink-0" />
                         )}
                         <span>
                           {srv.city}
@@ -562,7 +552,7 @@ export function ServersTab({
                         </span>
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-400">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--fl-muted)]">
                       {srv.distanceKm !== null ? `${srv.distanceKm} km` : '—'}
                     </td>
                     <td className="py-2.5 px-4 font-mono tabular-nums">
@@ -570,30 +560,30 @@ export function ServersTab({
                         <span
                           className={
                             srv.estimatedPingMs <= 35
-                              ? 'text-emerald-400'
+                              ? 'text-[#5ce0a0]'
                               : srv.estimatedPingMs <= 80
-                                ? 'text-zinc-200'
-                                : 'text-amber-300'
+                                ? 'text-[var(--fl-text)]'
+                                : 'text-[#e6b450]'
                           }
                         >
                           ~{srv.estimatedPingMs} ms
                         </span>
                       ) : (
-                        <span className="text-zinc-500">—</span>
+                        <span className="text-[var(--fl-muted)]">—</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-300">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--fl-text-secondary)]">
                       {srv.livePingMs !== null && srv.livePingMs !== undefined
                         ? `${Math.round(srv.livePingMs)} ms`
                         : '—'}
                       {srv.fps ? ` · ${Math.round(srv.fps)} fps` : ''}
                     </td>
-                    <td className="py-2.5 px-4 font-mono tabular-nums text-zinc-300">
+                    <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--fl-text-secondary)]">
                       {srv.playing !== null && srv.playing !== undefined
                         ? `${srv.playing}/${srv.maxPlayers ?? '?'}`
                         : 'Active'}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-zinc-400 max-w-[160px] truncate">
+                    <td className="py-2.5 px-4 font-mono text-[var(--fl-muted)] max-w-[160px] truncate">
                       {srv.serverId}
                     </td>
                     <td className="py-2.5 px-4 text-right">
@@ -602,12 +592,12 @@ export function ServersTab({
                           type="button"
                           aria-label={`Copy join link for server ${srv.serverId}`}
                           onClick={() => handleCopyServerUri(srv.serverId)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-300 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 fl-btn-secondary text-xs cursor-pointer"
                         >
                           {copiedId === srv.serverId ? (
-                            <Check className="w-3 h-3 text-emerald-400" />
+                            <Check className="w-3 h-3 text-[#5ce0a0]" />
                           ) : (
-                            <Copy className="w-3 h-3 text-zinc-400" />
+                            <Copy className="w-3 h-3 text-[var(--fl-muted)]" />
                           )}
                           <span>{copiedId === srv.serverId ? 'Copied' : 'Copy'}</span>
                         </button>
@@ -615,7 +605,7 @@ export function ServersTab({
                           type="button"
                           disabled={joiningId === srv.serverId}
                           onClick={() => handleJoinOne(srv)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-zinc-100 hover:bg-white disabled:opacity-50 text-xs font-semibold text-zinc-950 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1 fl-btn-primary disabled:opacity-50 text-xs cursor-pointer"
                         >
                           <Play className="w-3 h-3" />
                           Join

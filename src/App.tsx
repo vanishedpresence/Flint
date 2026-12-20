@@ -1033,8 +1033,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0C] text-zinc-100 flex flex-col border border-white/[0.06]">
-      {/* Custom Frameless Desktop Titlebar + Action Controls */}
+    <div className="min-h-screen h-screen overflow-hidden bg-[var(--fl-surface)] text-[var(--fl-text)] flex flex-col">
+      {/* Custom Frameless Desktop Titlebar */}
       <header
         data-tauri-drag-region
         onMouseDown={handleHeaderDragMouseDown}
@@ -1044,82 +1044,81 @@ export default function App() {
             handleToggleMaximizeWindow();
           }
         }}
-        className="h-12 shrink-0 bg-[#111113] border-b border-white/[0.08] pl-4 pr-1 flex items-center justify-between gap-3 select-none"
+        className="h-12 shrink-0 bg-[var(--fl-chrome)] border-b border-[var(--fl-rim)] pl-4 pr-1.5 flex items-center justify-between gap-3 select-none"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 shrink-0">
             <img
               src="/assets/flint-logo.png"
               alt="Flint logo"
               data-testid="flint-header-logo"
-              className="h-6 w-6 object-contain select-none pointer-events-none"
+              className="h-5 w-5 object-contain select-none pointer-events-none"
             />
-            <h1 className="text-[15px] font-semibold tracking-tight text-white">
+            <h1 className="text-[14px] font-semibold tracking-tight text-[var(--fl-text)]">
               Flint
             </h1>
-            <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
+            <span className="text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
             <img
               src="/assets/rivals-mark.png"
               alt="RIVALS mark"
               data-testid="rivals-header-logo"
-              className="h-5 w-auto object-contain select-none pointer-events-none"
+              className="h-4 w-auto object-contain select-none pointer-events-none opacity-90"
             />
           </div>
           {robloxVersion && (
             <>
-              <span className="h-4 w-px bg-white/[0.15]" aria-hidden="true" />
-              <span className="hidden sm:inline-block text-[11px] font-mono text-zinc-400 truncate">
+              <span className="hidden sm:inline text-[var(--fl-muted)] text-xs" aria-hidden="true">·</span>
+              <span className="hidden sm:inline-block text-[11px] font-mono text-[var(--fl-muted)] truncate">
                 {robloxVersion}
               </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             aria-label={`Manage profiles (${activeProfile.name})`}
             onClick={() => setProfilesOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] text-xs font-medium text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-8 fl-btn-ghost text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Layers className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
-            <span className="text-zinc-400">Profile:</span>
-            <span className="max-w-[110px] truncate">{activeProfile.name}</span>
+            <Layers className="w-3.5 h-3.5 text-[var(--fl-muted)] shrink-0" />
+            <span className="max-w-[120px] truncate text-[var(--fl-text)]">{activeProfile.name}</span>
           </button>
 
           <button
             type="button"
             disabled={rejoining}
             onClick={handleRejoinReserved}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.1] disabled:opacity-50 text-xs font-medium text-zinc-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="hidden lg:inline-flex items-center gap-1.5 px-2.5 h-8 fl-btn-secondary disabled:opacity-50 text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <RotateCw className={`w-3.5 h-3.5 text-zinc-300 ${rejoining ? 'animate-spin' : ''}`} />
-            Rejoin Reserved Server
+            <RotateCw className={`w-3.5 h-3.5 text-[var(--fl-muted)] ${rejoining ? 'animate-spin' : ''}`} />
+            Rejoin Reserved
           </button>
 
           <button
             type="button"
             onClick={() => setDeployOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 h-8 fl-btn-primary text-xs whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Rocket className="w-3.5 h-3.5" />
             {inDesktopApp ? 'Apply to Roblox' : 'Apply / Build .exe'}
           </button>
 
-          <span className="h-5 w-px bg-white/[0.1] mx-1" aria-hidden="true" />
+          <span className="h-4 w-px bg-[var(--fl-rim)] mx-1" aria-hidden="true" />
 
-          {/* Custom Window Chrome Controls (Minimize, Maximize/Restore, Close) */}
+          {/* Custom Window Chrome Controls */}
           <div
             data-testid="custom-window-controls"
             data-no-drag="true"
-            className="flex items-center"
+            className="flex items-center gap-0.5"
           >
             <button
               type="button"
               aria-label="Minimize window"
               data-testid="window-minimize-btn"
               onClick={handleMinimizeWindow}
-              className="w-9 h-9 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--fl-muted)] hover:text-[var(--fl-text)] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -1128,7 +1127,7 @@ export default function App() {
               aria-label={windowMaximized ? 'Restore window' : 'Maximize window'}
               data-testid="window-maximize-btn"
               onClick={handleToggleMaximizeWindow}
-              className="w-9 h-9 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.08] transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--fl-muted)] hover:text-[var(--fl-text)] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               {windowMaximized ? (
                 <Copy className="w-3 h-3" />
@@ -1141,7 +1140,7 @@ export default function App() {
               aria-label="Close window"
               data-testid="window-close-btn"
               onClick={handleCloseWindow}
-              className="w-9 h-9 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-red-600 transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--fl-muted)] hover:text-white hover:bg-[#c42b1c] transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1153,20 +1152,21 @@ export default function App() {
         <div
           role="status"
           data-testid="dev-warning-banner"
-          className="bg-amber-950/30 border-b border-amber-500/25 px-4 py-1.5 flex items-center justify-between gap-3 text-xs text-amber-200"
+          className="shrink-0 bg-[#141724] border-b border-[var(--fl-rim)] px-4 py-1.5 flex items-center justify-between gap-3 text-[11px] text-[var(--fl-text-secondary)]"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <AlertTriangle className="w-3.5 h-3.5 text-[#e6b450] shrink-0" />
             <span className="truncate">
-              <strong className="font-semibold text-amber-300">In Development:</strong>{' '}
-              Flint is actively being built and some features or overrides may not work as expected yet.
+              <strong className="font-medium text-[var(--fl-text)]">Beta build</strong>
+              {' · '}
+              Active development — download Flint.exe from GitHub Releases or Actions to apply Roblox overrides locally.
             </span>
           </div>
           <button
             type="button"
             aria-label="Dismiss development warning"
             onClick={() => setDevWarningDismissed(true)}
-            className="p-1 rounded hover:bg-amber-400/10 text-amber-300/80 hover:text-amber-200 transition-colors shrink-0 cursor-pointer"
+            className="p-0.5 rounded hover:bg-white/[0.06] text-[var(--fl-muted)] hover:text-[var(--fl-text)] transition-colors shrink-0 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -1174,8 +1174,8 @@ export default function App() {
       )}
 
       {rejoinFeedback && (
-        <div className="bg-[#111113] border-b border-white/[0.08] px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <span className="text-zinc-200">{rejoinFeedback.text}</span>
+        <div className="shrink-0 bg-[#141724] border-b border-[var(--fl-rim)] px-4 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="text-[var(--fl-text)]">{rejoinFeedback.text}</span>
           <div className="flex items-center gap-2">
             {rejoinFeedback.askCode && (
               <>
@@ -1186,13 +1186,13 @@ export default function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleJoinManualReserved();
                   }}
-                  placeholder="Reserved accessCode (RIVALS)"
-                  className="w-48 rounded-md bg-[#0B0B0C] border border-white/[0.12] px-2.5 py-1 text-xs font-mono text-zinc-100 focus:outline-none focus:border-zinc-400"
+                  placeholder="Reserved accessCode"
+                  className="w-48 fl-input px-2.5 py-1 text-xs font-mono"
                 />
                 <button
                   type="button"
                   onClick={handleJoinManualReserved}
-                  className="px-2.5 py-1 rounded-md bg-zinc-100 hover:bg-white text-xs font-semibold text-zinc-950 cursor-pointer"
+                  className="px-2.5 py-1 fl-btn-primary text-xs cursor-pointer"
                 >
                   Join Code
                 </button>
@@ -1202,7 +1202,7 @@ export default function App() {
               type="button"
               aria-label="Dismiss reserved server notice"
               onClick={() => setRejoinFeedback(null)}
-              className="p-1 rounded hover:bg-white/[0.08] text-zinc-400 hover:text-white cursor-pointer"
+              className="p-1 rounded hover:bg-white/[0.06] text-[var(--fl-muted)] hover:text-[var(--fl-text)] cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1210,75 +1210,93 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Workspace with Icon-Only Left Sidebar */}
+      {/* Main Workspace with Fleasion-inspired Labeled Desktop Sidebar */}
       <div className="flex-1 flex min-h-0">
         <aside
           aria-label="Primary Flint navigation"
-          className="w-14 shrink-0 bg-[#111113] border-r border-white/[0.08] flex flex-col items-center justify-between py-3 gap-2"
+          className="w-14 md:w-[196px] shrink-0 bg-[var(--fl-chrome)] border-r border-[var(--fl-rim)] flex flex-col justify-between py-3 px-2 md:px-2.5 gap-3"
         >
-          <nav
-            role="tablist"
-            aria-label="Flint Sections"
-            aria-orientation="vertical"
-            className="flex flex-col items-center gap-2 w-full"
-          >
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-              const selected = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  role="tab"
-                  type="button"
-                  aria-selected={selected}
-                  aria-label={label}
-                  title={label}
-                  onClick={() => setActiveTab(id)}
-                  className={`group relative w-10 h-10 rounded-lg flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 ${
-                    selected
-                      ? 'bg-zinc-100 text-zinc-950'
-                      : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <Icon className="w-4.5 h-4.5" />
-                  {id === 'bcs' && bcsInRivalsCount > 0 && (
-                    <span
-                      className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-[10px] font-mono font-bold text-zinc-950 flex items-center justify-center"
-                      aria-label={`${bcsInRivalsCount} creators in RIVALS`}
-                    >
-                      {bcsInRivalsCount}
+          <div className="flex flex-col gap-3 min-h-0">
+            <div className="hidden md:block px-2.5 pt-0.5 text-[11px] font-medium text-[var(--fl-muted)]">
+              Workspace
+            </div>
+            <nav
+              role="tablist"
+              aria-label="Flint Sections"
+              aria-orientation="vertical"
+              className="flex flex-col gap-1 w-full"
+            >
+              {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+                const selected = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    role="tab"
+                    type="button"
+                    aria-selected={selected}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => setActiveTab(id)}
+                    className={`group relative w-full h-9 px-0 md:px-2.5 rounded-lg flex items-center justify-center md:justify-between gap-2.5 text-[13px] transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fl-accent)]/60 ${
+                      selected
+                        ? 'bg-[var(--fl-accent-soft)] border-[var(--fl-accent-rim)] text-[var(--fl-accent)] font-medium'
+                        : 'border-transparent text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)] hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="hidden md:inline truncate">{label}</span>
                     </span>
-                  )}
-                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 top-1/2 -translate-y-1/2 z-40 whitespace-nowrap rounded-md bg-[#27272C] border border-white/[0.12] px-2.5 py-1 text-xs font-medium text-zinc-100 shadow-xl">
-                    {label}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+                    {id === 'bcs' && bcsInRivalsCount > 0 && (
+                      <span
+                        className="hidden md:inline font-mono tabular-nums text-[11px] text-[#5ce0a0]"
+                        aria-label={`${bcsInRivalsCount} creators in RIVALS`}
+                      >
+                        {bcsInRivalsCount}
+                      </span>
+                    )}
+                    <span className="md:hidden pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 top-1/2 -translate-y-1/2 z-40 whitespace-nowrap rounded-md bg-[#1c1f2c] border border-[var(--fl-rim-strong)] px-2.5 py-1 text-xs font-medium text-[var(--fl-text)] shadow-xl">
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
 
-          <a
-            href={FLINT_GITHUB_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Star Flint on GitHub"
-            title="Star Flint on GitHub"
-            onClick={(e) => {
-              if (inDesktopApp) {
-                e.preventDefault();
-                void openExternalUrl(FLINT_GITHUB_URL);
-              }
-            }}
-            className="group relative w-10 h-10 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-          >
-            <Star className="w-4.5 h-4.5" />
-            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-12 top-1/2 -translate-y-1/2 z-40 whitespace-nowrap rounded-md bg-[#27272C] border border-white/[0.12] px-2.5 py-1 text-xs font-medium text-zinc-100 shadow-xl">
-              Star on GitHub
-            </span>
-          </a>
+          <div className="pt-2.5 border-t border-[var(--fl-rim)] flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => setProfilesOpen(true)}
+              aria-label={`Profiles (${activeProfile.name})`}
+              title={`Profiles · ${activeProfile.name}`}
+              className="group relative w-full h-9 px-0 md:px-2.5 rounded-lg flex items-center justify-center md:justify-start gap-2.5 text-[13px] text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)] hover:bg-white/[0.04] transition-colors cursor-pointer"
+            >
+              <Layers className="w-4 h-4 shrink-0 text-[var(--fl-muted)]" />
+              <span className="hidden md:inline truncate">Profiles</span>
+            </button>
+            <a
+              href={FLINT_GITHUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Star Flint on GitHub"
+              title="Star Flint on GitHub"
+              onClick={(e) => {
+                if (inDesktopApp) {
+                  e.preventDefault();
+                  void openExternalUrl(FLINT_GITHUB_URL);
+                }
+              }}
+              className="group relative w-full h-9 px-0 md:px-2.5 rounded-lg flex items-center justify-center md:justify-start gap-2.5 text-[13px] text-[var(--fl-text-secondary)] hover:text-[var(--fl-text)] hover:bg-white/[0.04] transition-colors"
+            >
+              <Star className="w-4 h-4 shrink-0 text-[var(--fl-muted)]" />
+              <span className="hidden md:inline truncate">GitHub</span>
+            </a>
+          </div>
         </aside>
 
-        <main className="flex-1 min-w-0 px-4 lg:px-6 py-4 overflow-y-auto">
-          <div className="max-w-[1440px] mx-auto">
+        <main className="flex-1 min-w-0 px-4 md:px-6 py-5 overflow-y-auto bg-[var(--fl-surface)]">
+          <div className="max-w-[1380px] mx-auto">
             {activeTab === 'skybox' && (
               <SkyboxEditor
                 skybox={skybox}
