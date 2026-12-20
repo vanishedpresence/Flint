@@ -471,8 +471,12 @@ pub struct EngineState {
     pub data_dir: PathBuf,
     pub proxy_state: Arc<ProxyState>,
     pub proxy_port: AtomicU16,
+    pub proxy_bind_ip: Mutex<String>,
+    pub proxy_error: Mutex<Option<String>>,
+    pub proxy_init_mutex: tokio::sync::Mutex<()>,
     pub minimize_to_tray: AtomicBool,
     pub ca_pem: Mutex<Option<String>>,
+    pub ca_trusted: AtomicBool,
     pub shared_cache_rules: SharedCacheRules,
     pub cleaned_on_exit: Arc<AtomicBool>,
     pub shutdown_flag: Arc<AtomicBool>,
@@ -505,6 +509,8 @@ pub struct RobloxHostStatus {
     pub has_http_cache: bool,
     pub desktop_app: bool,
     pub proxy_port: u16,
+    pub proxy_bind_ip: String,
+    pub proxy_error: Option<String>,
     pub hosts_active: bool,
 }
 
@@ -591,6 +597,8 @@ pub struct ApplyResponse {
     pub closed_roblox: bool,
     pub proxy_rules_loaded: usize,
     pub proxy_port: u16,
+    pub proxy_bind_ip: String,
+    pub proxy_error: Option<String>,
     pub cache_patched_entries: usize,
     pub cache_matched_targets: usize,
     pub cache_waiting_targets: usize,
@@ -622,7 +630,105 @@ fn safe_basename(name: &str) -> String {
         .to_string()
 }
 
-fn build_roblox_status(proxy_port: u16) -> RobloxHostStatus {
+async fn ensure_proxy_started(state: &EngineState) -> (u16, String, Option<String>) {
+    let existing_port = state.proxy_port.load(Ordering::Relaxed);
+    if existing_port == 443 {
+        let bind_ip = state
+            .proxy_bind_ip
+            .lock()
+            .ok()
+            .map(|g| g.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let err = state.proxy_error.lock().ok().and_then(|g| g.clone());
+        return (existing_port, bind_ip, err);
+    }
+
+    let _init_guard = state.proxy_init_mutex.lock().await;
+    let double_check = state.proxy_port.load(Ordering::Relaxed);
+    if double_check == 443 {
+        let bind_ip = state
+            .proxy_bind_ip
+            .lock()
+            .ok()
+            .map(|g| g.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let err = state.proxy_error.lock().ok().and_then(|g| g.clone());
+        return (double_check, bind_ip, err);
+    }
+
+    let cert_dir = state.data_dir.join("certs");
+    let cert_res = tokio::task::spawn_blocking(move || ensure_tls_acceptor(&cert_dir)).await;
+    match cert_res {
+        Ok(Ok((acceptor, ca_path, ca_pem))) => {
+            if let Ok(mut guard) = state.ca_pem.lock() {
+                *guard = Some(ca_pem.clone());
+            }
+            let ca_path_bg = ca_path.clone();
+            let ca_pem_bg = ca_pem.clone();
+            if !state.ca_trusted.load(Ordering::Acquire) {
+                let trust_ok = tokio::task::spawn_blocking(move || {
+                    cache::trust_local_ca(&ca_path_bg);
+                    if let Some(roblox_dir) = cache::find_roblox_dir() {
+                        let _ = cache::patch_roblox_cacert(&roblox_dir, &ca_pem_bg);
+                    }
+                })
+                .await
+                .is_ok();
+                if trust_ok {
+                    state.ca_trusted.store(true, Ordering::Release);
+                }
+            }
+
+            match bind_and_run_proxy(acceptor, state.proxy_state.clone()).await {
+                Ok(info) => {
+                    if let Ok(mut g) = state.proxy_bind_ip.lock() {
+                        *g = info.bind_ip.clone();
+                    }
+                    if let Ok(mut e) = state.proxy_error.lock() {
+                        *e = None;
+                    }
+                    state.proxy_port.store(info.port, Ordering::SeqCst);
+                    info!(
+                        "Flint background asset engine listening on https://{}:{}",
+                        info.bind_ip, info.port
+                    );
+                    (info.port, info.bind_ip, None)
+                }
+                Err(err_msg) => {
+                    if let Ok(mut e) = state.proxy_error.lock() {
+                        *e = Some(err_msg.clone());
+                    }
+                    state.proxy_port.store(0, Ordering::SeqCst);
+                    (0, "127.0.0.1".to_string(), Some(err_msg))
+                }
+            }
+        }
+        Ok(Err(err)) => {
+            let msg = format!("TLS certificate initialization failed: {}", err);
+            warn!("{}", msg);
+            if let Ok(mut e) = state.proxy_error.lock() {
+                *e = Some(msg.clone());
+            }
+            (0, "127.0.0.1".to_string(), Some(msg))
+        }
+        Err(join_err) => {
+            let msg = format!("TLS certificate worker panicked: {}", join_err);
+            warn!("{}", msg);
+            if let Ok(mut e) = state.proxy_error.lock() {
+                *e = Some(msg.clone());
+            }
+            (0, "127.0.0.1".to_string(), Some(msg))
+        }
+    }
+}
+
+fn build_roblox_status(
+    proxy_port: u16,
+    proxy_bind_ip: String,
+    proxy_error: Option<String>,
+) -> RobloxHostStatus {
     let roblox_dir = cache::find_roblox_dir();
     let version_dirs = roblox_dir
         .as_ref()
@@ -631,6 +737,7 @@ fn build_roblox_status(proxy_port: u16) -> RobloxHostStatus {
     let roblox_version = roblox_dir
         .as_ref()
         .and_then(|d| cache::active_roblox_version(d));
+    let hosts_active = cache::is_hosts_redirect_active_for_ip(&proxy_bind_ip);
 
     RobloxHostStatus {
         detected: roblox_dir.is_some(),
@@ -645,13 +752,16 @@ fn build_roblox_status(proxy_port: u16) -> RobloxHostStatus {
             .unwrap_or(false),
         desktop_app: true,
         proxy_port,
-        hosts_active: cache::is_hosts_redirect_active(),
+        proxy_bind_ip,
+        proxy_error,
+        hosts_active,
     }
 }
 
 #[tauri::command]
-fn scan_roblox_host(state: State<'_, EngineState>) -> RobloxHostStatus {
-    build_roblox_status(state.proxy_port.load(Ordering::Relaxed))
+async fn scan_roblox_host(state: State<'_, EngineState>) -> Result<RobloxHostStatus, String> {
+    let (proxy_port, proxy_bind_ip, proxy_error) = ensure_proxy_started(&state).await;
+    Ok(build_roblox_status(proxy_port, proxy_bind_ip, proxy_error))
 }
 
 #[tauri::command]
@@ -703,12 +813,12 @@ async fn sync_custom_fflags(
         .reload_custom_fflags(enabled, flags.clone())
         .await;
     let has_id_overrides = !state.proxy_state.id_map.read().await.is_empty();
-    let proxy_port = state.proxy_port.load(Ordering::Relaxed);
+    let (proxy_port, bind_ip, _) = ensure_proxy_started(&state).await;
     let proxy_up = proxy_port == 443;
     let hosts_active = if proxy_up && (enabled || has_id_overrides) {
-        cache::enable_hosts_redirect()
+        cache::enable_hosts_redirect_for_ip(&bind_ip)
     } else {
-        cache::is_hosts_redirect_active()
+        cache::is_hosts_redirect_active_for_ip(&bind_ip)
     };
     let proxy_armed = proxy_up && hosts_active;
 
@@ -743,11 +853,11 @@ async fn flush_audio_cache_resync(state: State<'_, EngineState>) -> Result<Apply
         .map_err(|_| "Click 'Apply to Roblox Now' once first to save active sound rules.".to_string())?;
     let pre_closed = rbx_cache::store::close_player();
     let proxy_rules_loaded = state.proxy_state.reload(&profile_dir, &profile).await;
-    let proxy_port = state.proxy_port.load(Ordering::Relaxed);
-    let hosts_active = if proxy_port == 443 {
-        cache::enable_hosts_redirect()
+    let (proxy_port, bind_ip, proxy_error) = ensure_proxy_started(&state).await;
+    let hosts_active = if proxy_port == 443 && proxy_rules_loaded > 0 {
+        cache::enable_hosts_redirect_for_ip(&bind_ip)
     } else {
-        cache::is_hosts_redirect_active()
+        cache::is_hosts_redirect_active_for_ip(&bind_ip)
     };
     let proxy_armed = proxy_port == 443 && hosts_active;
     let cache_report = rbx_cache::sync_profile_to_cache_with_proxy(
@@ -775,7 +885,10 @@ async fn flush_audio_cache_resync(state: State<'_, EngineState>) -> Result<Apply
     }
 
     let hint = if proxy_rules_loaded > 0 && (proxy_port != 443 || !hosts_active) {
-        Some("Port 443 or Windows hosts redirect is inactive. Right-click Flint.exe -> Run as administrator if SFX do not replace.".to_string())
+        Some(match &proxy_error {
+            Some(err) => format!("HTTPS proxy offline: {}.", err),
+            None => "Port 443 or Windows hosts redirect is inactive. Run Flint.exe as Administrator if SFX do not replace.".to_string(),
+        })
     } else {
         None
     };
@@ -790,6 +903,8 @@ async fn flush_audio_cache_resync(state: State<'_, EngineState>) -> Result<Apply
         closed_roblox,
         proxy_rules_loaded,
         proxy_port,
+        proxy_bind_ip: bind_ip,
+        proxy_error,
         cache_patched_entries: cache_report.patched_entries,
         cache_matched_targets: cache_report.matched_targets,
         cache_waiting_targets: cache_report.waiting_targets,
@@ -927,9 +1042,9 @@ async fn execute_apply_internal(
 
     mark_active_session(&state.data_dir);
 
-    // 1. Reload local HTTPS proxy rules + hosts redirect FIRST so CA & proxy state are armed
+    // 1. Reload local HTTPS proxy rules + ensure port 443 is bound + hosts redirect FIRST so CA & proxy state are armed
     let proxy_rules_loaded = state.proxy_state.reload(&profile_dir, &payload.manifest).await;
-    let proxy_port = state.proxy_port.load(Ordering::Relaxed);
+    let (proxy_port, bind_ip, proxy_error) = ensure_proxy_started(state).await;
     let custom_active = payload
         .custom_fflags
         .as_ref()
@@ -946,9 +1061,12 @@ async fn execute_apply_internal(
         .await;
 
     let hosts_active = if proxy_port == 443 && (proxy_rules_loaded > 0 || custom_active) {
-        cache::enable_hosts_redirect()
+        cache::enable_hosts_redirect_for_ip(&bind_ip)
     } else {
-        cache::is_hosts_redirect_active()
+        if proxy_rules_loaded == 0 && !custom_active {
+            cache::disable_hosts_redirect();
+        }
+        cache::is_hosts_redirect_active_for_ip(&bind_ip)
     };
     let proxy_armed = proxy_port == 443 && hosts_active;
 
@@ -1012,7 +1130,10 @@ async fn execute_apply_internal(
     );
 
     let proxy_hint = if proxy_rules_loaded > 0 && (proxy_port != 443 || !hosts_active) {
-        Some("Port 443 or Windows hosts redirect is inactive. Run Flint.exe as Administrator if SFX overrides fail to load.".to_string())
+        Some(match &proxy_error {
+            Some(err) => format!("HTTPS proxy offline: {}.", err),
+            None => "Port 443 or Windows hosts redirect is inactive. Run Flint.exe as Administrator if SFX overrides fail to load.".to_string(),
+        })
     } else {
         None
     };
@@ -1056,6 +1177,8 @@ async fn execute_apply_internal(
             closed_roblox: shader_res.closed_roblox || cache_closed || pre_closed_roblox,
             proxy_rules_loaded,
             proxy_port,
+            proxy_bind_ip: bind_ip,
+            proxy_error,
             cache_patched_entries: cache_report.patched_entries,
             cache_matched_targets: cache_report.matched_targets,
             cache_waiting_targets: cache_report.waiting_targets,
@@ -1080,6 +1203,8 @@ async fn execute_apply_internal(
         closed_roblox: shader_res.closed_roblox,
         proxy_rules_loaded,
         proxy_port,
+        proxy_bind_ip: bind_ip,
+        proxy_error,
         cache_patched_entries: cache_report.patched_entries,
         cache_matched_targets: cache_report.matched_targets,
         cache_waiting_targets: cache_report.waiting_targets,
@@ -1654,6 +1779,7 @@ fn show_main_window(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt::init();
+    let _ = rustls::crypto::ring::default_provider().install_default();
 
     let data_dir = cache::flint_data_dir();
     if !acquire_single_instance_lock(&data_dir) {
@@ -1691,8 +1817,12 @@ pub fn run() {
         data_dir: data_dir.clone(),
         proxy_state: proxy_state.clone(),
         proxy_port: AtomicU16::new(0),
+        proxy_bind_ip: Mutex::new("127.0.0.1".to_string()),
+        proxy_error: Mutex::new(None),
+        proxy_init_mutex: tokio::sync::Mutex::new(()),
         minimize_to_tray: AtomicBool::new(true),
         ca_pem: Mutex::new(None),
+        ca_trusted: AtomicBool::new(false),
         shared_cache_rules: shared_cache_rules.clone(),
         cleaned_on_exit,
         shutdown_flag: shutdown_flag.clone(),
@@ -1853,6 +1983,9 @@ pub fn run() {
 
             tauri::async_runtime::spawn(async move {
                 let st = handle.state::<EngineState>();
+                // Bind port 443 FIRST before slow disk/DB scans so UI immediately shows Proxy Listener active.
+                let _ = ensure_proxy_started(&st).await;
+
                 let profile_dir = st.data_dir.join("profile");
                 let profile_path = profile_dir.join("rivals_profile.json");
                 if let Ok(profile) = RivalsProfile::load(&profile_path) {
@@ -1860,34 +1993,21 @@ pub fn run() {
                         .store(profile.background_service.minimize_to_tray, Ordering::Relaxed);
                     mark_active_session(&st.data_dir);
                     let _ = st.proxy_state.reload(&profile_dir, &profile).await;
-                    let _ = rbx_cache::sync_profile_to_cache(
-                        &st.data_dir,
-                        &profile_dir,
-                        &profile,
-                        &st.shared_cache_rules,
-                    );
+                    let data_dir_bg = st.data_dir.clone();
+                    let profile_dir_bg = profile_dir.clone();
+                    let shared_rules_bg = st.shared_cache_rules.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let _ = rbx_cache::sync_profile_to_cache(
+                            &data_dir_bg,
+                            &profile_dir_bg,
+                            &profile,
+                            &shared_rules_bg,
+                        );
+                    })
+                    .await;
                 }
 
-                let cert_dir = st.data_dir.join("certs");
-                match ensure_tls_acceptor(&cert_dir) {
-                    Ok((acceptor, ca_path, ca_pem)) => {
-                        if let Ok(mut guard) = st.ca_pem.lock() {
-                            *guard = Some(ca_pem.clone());
-                        }
-                        cache::trust_local_ca(&ca_path);
-                        if let Some(roblox_dir) = cache::find_roblox_dir() {
-                            let _ = cache::patch_roblox_cacert(&roblox_dir, &ca_pem);
-                        }
-                        let port = bind_and_run_proxy(acceptor, st.proxy_state.clone()).await;
-                        st.proxy_port.store(port, Ordering::Relaxed);
-                        info!("Flint background asset engine listening on port {}", port);
-                        auto_apply_saved_profile_on_boot(&handle, start_minimized).await;
-                    }
-                    Err(err) => {
-                        warn!("Failed to initialize local CA cert: {}", err);
-                        auto_apply_saved_profile_on_boot(&handle, start_minimized).await;
-                    }
-                }
+                auto_apply_saved_profile_on_boot(&handle, start_minimized).await;
             });
 
             Ok(())

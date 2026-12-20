@@ -18,7 +18,7 @@ use anyhow::Result;
 use image::RgbaImage;
 use md5::{Digest, Md5};
 use originals::{Fingerprint, Originals};
-use resolve::IdMap;
+use resolve::{IdMap, TargetMediaKind};
 use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -39,6 +39,8 @@ pub struct CacheSyncReport {
     pub waiting_targets: usize,
     pub unmatched_sound_targets: usize,
     pub unmatched_mesh_targets: usize,
+    pub unmatched_sound_ids: Vec<u64>,
+    pub unmatched_mesh_ids: Vec<u64>,
     pub evicted_audio_entries: usize,
     pub cache_dirs: usize,
     pub notes: Vec<String>,
@@ -50,6 +52,18 @@ pub struct PreparedRule {
     pub is_sound: bool,
     pub target_ids: Vec<u64>,
     pub payload: PayloadKind,
+}
+
+impl PreparedRule {
+    fn media_kind(&self) -> TargetMediaKind {
+        if matches!(self.payload, PayloadKind::StripMesh) {
+            TargetMediaKind::Mesh
+        } else if self.is_sound {
+            TargetMediaKind::Audio
+        } else {
+            TargetMediaKind::Image
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -330,7 +344,7 @@ impl<'a> CacheResolver<'a> {
         })
     }
 
-    fn resolve_asset(&self, asset_id: u64) -> Result<(Vec<usize>, bool, bool)> {
+    fn resolve_asset(&self, asset_id: u64, media_kind: TargetMediaKind) -> Result<(Vec<usize>, bool, bool)> {
         let Some(prints) = self.idmap.assets.get(&asset_id.to_string()) else {
             return Ok((Vec::new(), true, false));
         };
@@ -349,21 +363,67 @@ impl<'a> CacheResolver<'a> {
                 }
             }
         }
-        let mut hashes: Vec<String> = prints.iter().filter_map(|fp| fp.texture.clone()).collect();
-        hashes.extend(
-            found
-                .iter()
-                .filter_map(|&i| texture::hash_of(self.store, &self.entries[i])),
-        );
-        for hash in &hashes {
-            if let Some(pack_indices) = self.textures().get(hash) {
-                found.extend(pack_indices);
+        if media_kind == TargetMediaKind::Image {
+            let mut hashes: Vec<String> = prints.iter().filter_map(|fp| fp.texture.clone()).collect();
+            hashes.extend(
+                found
+                    .iter()
+                    .filter_map(|&i| texture::hash_of(self.store, &self.entries[i])),
+            );
+            for hash in &hashes {
+                if let Some(pack_indices) = self.textures().get(hash) {
+                    found.extend(pack_indices);
+                }
             }
         }
         found.sort_unstable();
         found.dedup();
         let waiting = found.is_empty();
         Ok((found, waiting, false))
+    }
+}
+
+fn target_kinds_map(rules: &[PreparedRule]) -> HashMap<u64, TargetMediaKind> {
+    let mut map = HashMap::new();
+    for rule in rules {
+        let kind = rule.media_kind();
+        for &aid in &rule.target_ids {
+            map.insert(aid, kind);
+        }
+    }
+    map
+}
+
+fn rule_compatible_with_entry(
+    rule: &PreparedRule,
+    kind: &str,
+    asset_type: Option<u32>,
+) -> bool {
+    match rule.media_kind() {
+        TargetMediaKind::Mesh => {
+            if asset_type.is_some_and(|t| !matches!(t, 4 | 40)) {
+                return false;
+            }
+            if matches!(
+                kind,
+                "rbxm" | "rbxmx" | "csg-physics" | "png" | "jpeg" | "gif" | "webp" | "ktx2" | "ktx" | "ogg" | "mp3" | "wav"
+            ) {
+                return false;
+            }
+            kind == "mesh" || matches!(asset_type, Some(4 | 40))
+        }
+        TargetMediaKind::Audio => {
+            if asset_type.is_some_and(|t| t != 3) {
+                return false;
+            }
+            format::is_audio(kind)
+        }
+        TargetMediaKind::Image => {
+            if asset_type.is_some_and(|t| !matches!(t, 1 | 13)) {
+                return false;
+            }
+            format::is_image(kind)
+        }
     }
 }
 
@@ -386,12 +446,8 @@ fn apply_rules_to_store(
         .iter()
         .flat_map(|r| r.target_ids.iter().copied())
         .collect();
-    let mesh_ids: HashSet<u64> = rules
-        .iter()
-        .filter(|r| matches!(r.payload, PayloadKind::StripMesh))
-        .flat_map(|r| r.target_ids.iter().copied())
-        .collect();
-    if resolve::identify_with_mesh_targets(&store, &entries, &mut idmap, &all_ids, &mesh_ids) {
+    let target_kinds = target_kinds_map(rules);
+    if resolve::identify_with_targets(&store, &entries, &mut idmap, &all_ids, &target_kinds) {
         let _ = idmap.save(&idmap_path);
     }
 
@@ -402,20 +458,37 @@ fn apply_rules_to_store(
     let mut planned: Vec<(usize, CompiledPayload)> = Vec::new();
 
     for rule in rules {
-        let is_mesh_strip = matches!(rule.payload, PayloadKind::StripMesh);
+        let media_kind = rule.media_kind();
+        let is_mesh_strip = media_kind == TargetMediaKind::Mesh;
         let mut matched = Vec::new();
         for &aid in &rule.target_ids {
-            match resolver.resolve_asset(aid) {
+            match resolver.resolve_asset(aid, media_kind) {
                 Ok((indices, waiting, _refused)) => {
-                    if !indices.is_empty() {
+                    let compat: Vec<usize> = indices
+                        .into_iter()
+                        .filter(|&idx| {
+                            rule_compatible_with_entry(
+                                rule,
+                                resolver.kind(idx),
+                                entries[idx].asset_type,
+                            )
+                        })
+                        .collect();
+                    if !compat.is_empty() {
                         report.matched_targets += 1;
-                        matched.extend(indices);
-                    } else if waiting {
+                        matched.extend(compat);
+                    } else if waiting || rule.is_sound || is_mesh_strip {
                         report.waiting_targets += 1;
                         if rule.is_sound {
                             report.unmatched_sound_targets += 1;
+                            if !report.unmatched_sound_ids.contains(&aid) {
+                                report.unmatched_sound_ids.push(aid);
+                            }
                         } else if is_mesh_strip {
                             report.unmatched_mesh_targets += 1;
+                            if !report.unmatched_mesh_ids.contains(&aid) {
+                                report.unmatched_mesh_ids.push(aid);
+                            }
                         }
                     }
                 }
@@ -522,7 +595,9 @@ fn apply_rules_incremental(
         .iter()
         .flat_map(|r| r.target_ids.iter().copied())
         .collect();
-    let idmap_dirty = resolve::resolve_written_locally(&store, written, &mut idmap, &all_ids);
+    let target_kinds = target_kinds_map(rules);
+    let idmap_dirty =
+        resolve::resolve_written_locally(&store, written, &mut idmap, &all_ids, &target_kinds);
     if idmap_dirty {
         let _ = idmap.save(&idmap_path);
     }
@@ -546,12 +621,23 @@ fn apply_rules_incremental(
     let mut need_full_locator_backfill = false;
 
     for rule in rules {
+        let media_kind = rule.media_kind();
         let mut matched = Vec::new();
         for &aid in &rule.target_ids {
-            if let Ok((indices, waiting, _refused)) = resolver.resolve_asset(aid) {
-                if !indices.is_empty() {
+            if let Ok((indices, waiting, _refused)) = resolver.resolve_asset(aid, media_kind) {
+                let compat: Vec<usize> = indices
+                    .into_iter()
+                    .filter(|&idx| {
+                        rule_compatible_with_entry(
+                            rule,
+                            resolver.kind(idx),
+                            written[idx].asset_type,
+                        )
+                    })
+                    .collect();
+                if !compat.is_empty() {
                     report.matched_targets += 1;
-                    matched.extend(indices);
+                    matched.extend(compat);
                 } else if waiting {
                     report.waiting_targets += 1;
                     if wrote_locator && idmap_dirty {
@@ -632,44 +718,91 @@ fn evict_unmatched_proxy_entries(
         return 0;
     };
     let originals = Originals::load(Originals::default_dir(data_dir)).ok();
+
+    let sound_ids: &[u64] = if evict_audio { sound_target_ids } else { &[] };
+    let mesh_ids: &[u64] = if evict_meshes { arm_target_ids } else { &[] };
+    let mut target_ids: Vec<u64> = Vec::new();
+    for &id in sound_ids.iter().chain(mesh_ids.iter()) {
+        if !target_ids.contains(&id) {
+            target_ids.push(id);
+        }
+    }
+
+    let sound_locations = resolve::collect_target_locator_urls(&store, &entries, sound_ids);
+    let mesh_locations = resolve::collect_target_locator_urls(&store, &entries, mesh_ids);
+
     let mut removed = 0usize;
     for e in &entries {
         let backed_up = originals
             .as_ref()
             .is_some_and(|o| o.contains_entry(&e.id_hex));
+        if backed_up {
+            continue;
+        }
+
         let url_l = e.url.to_ascii_lowercase();
-        let is_proxy_override = url_l.contains("/rivals-override/");
-        let is_locator_entry = url_l.contains("/assets/batch")
+        let is_locator = url_l.contains("/assets/batch")
             || url_l.contains("/v2/asset")
             || url_l.contains("/assetid/")
             || e.category == 29
             || e.kind == "asset-map"
             || e.kind == "json";
+        // Never delete shared /assets/batch, /v2/asset, asset-map, or json locator entries,
+        // and never blanket-delete unrelated game audio — those contain/cache models, sounds,
+        // and animations outside Flint's target rules.
+        let _ = force_all_audio;
+        if is_locator {
+            continue;
+        }
+
+        let is_proxy_override = url_l.contains("/rivals-override/");
         let is_audio_entry = format::is_audio(e.kind) || e.asset_type == Some(3);
-        let is_mesh_entry = e.kind == "mesh" || matches!(e.asset_type, Some(4 | 40));
-        let matches_sound_locator = sound_target_ids
+        let is_mesh_candidate = matches!(e.asset_type, None | Some(4 | 40))
+            && !format::is_image(e.kind)
+            && !is_audio_entry
+            && !matches!(e.kind, "rbxm" | "rbxmx" | "csg-physics" | "redirect");
+
+        let matches_url_target = target_ids
             .iter()
             .any(|&aid| resolve::url_matches_asset_id(&e.url, aid));
-        let matches_arm_locator = arm_target_ids
-            .iter()
-            .any(|&aid| resolve::url_matches_asset_id(&e.url, aid));
-        let should_delete = if force_all_audio {
-            is_audio_entry
-                || is_locator_entry
-                || is_proxy_override
-                || matches_sound_locator
-                || (evict_meshes && (is_mesh_entry || matches_arm_locator))
+
+        let matches_header_target = if !matches_url_target
+            && !target_ids.is_empty()
+            && (is_audio_entry || e.kind == "mesh" || e.asset_type.is_some())
+        {
+            store
+                .read_parsed(&e.id)
+                .ok()
+                .and_then(|(_, hdr)| hdr)
+                .and_then(|h| resolve::extract_roblox_asset_id_header(&h.headers))
+                .is_some_and(|hid| target_ids.contains(&hid))
         } else {
-            is_proxy_override
-                || (!backed_up
-                    && ((evict_audio
-                        && (is_audio_entry || is_locator_entry || matches_sound_locator))
-                        || (evict_meshes
-                            && (is_mesh_entry || is_locator_entry || matches_arm_locator))))
+            false
         };
+
+        let matches_cdn_location = e.wrapped
+            && e.kind != "redirect"
+            && ((is_audio_entry
+                && resolve::url_matches_any_location(&e.url, &sound_locations))
+                || (is_mesh_candidate
+                    && resolve::url_matches_any_location(&e.url, &mesh_locations)));
+
+        let should_delete = (is_proxy_override && matches_url_target)
+            || matches_url_target
+            || matches_header_target
+            || matches_cdn_location;
+
         if should_delete && matches!(store.delete_entry(&e.id), Ok(true)) {
             removed += 1;
         }
+    }
+    if removed > 0 {
+        info!(
+            "Evicted {} targeted cached asset row(s) (sound_locs={}, mesh_locs={})",
+            removed,
+            sound_locations.len(),
+            mesh_locations.len()
+        );
     }
     removed
 }
@@ -698,13 +831,10 @@ pub fn sync_profile_to_cache_with_proxy(
         .filter(|r| r.is_sound)
         .flat_map(|r| r.target_ids.iter().copied())
         .collect();
-    let arm_target_ids: Vec<u64> = prepared
-        .iter()
-        .filter(|r| matches!(r.payload, PayloadKind::StripMesh))
-        .flat_map(|r| r.target_ids.iter().copied())
-        .collect();
     let has_sound_rules = !sound_target_ids.is_empty();
-    let has_arm_rules = !arm_target_ids.is_empty();
+    let has_arm_rules = prepared
+        .iter()
+        .any(|r| matches!(r.payload, PayloadKind::StripMesh) && !r.target_ids.is_empty());
 
     let my_gen = if let Ok(mut guard) = shared_rules.lock() {
         guard.generation += 1;
@@ -731,17 +861,23 @@ pub fn sync_profile_to_cache_with_proxy(
                 total.notes.extend(rep.notes);
 
                 let evict_audio = has_sound_rules
-                    && (force_evict_audio || (proxy_armed && rep.unmatched_sound_targets > 0));
-                let evict_meshes = proxy_armed && has_arm_rules && rep.unmatched_mesh_targets > 0;
+                    && (force_evict_audio || (proxy_armed && !rep.unmatched_sound_ids.is_empty()));
+                let evict_meshes =
+                    proxy_armed && has_arm_rules && !rep.unmatched_mesh_ids.is_empty();
                 if evict_audio || evict_meshes {
+                    let target_sounds = if force_evict_audio {
+                        &sound_target_ids[..]
+                    } else {
+                        &rep.unmatched_sound_ids[..]
+                    };
                     total.evicted_audio_entries += evict_unmatched_proxy_entries(
                         data_dir,
                         &dir,
                         force_evict_audio && has_sound_rules,
                         evict_audio,
-                        &sound_target_ids,
+                        target_sounds,
                         evict_meshes,
-                        &arm_target_ids,
+                        &rep.unmatched_mesh_ids,
                     );
                 }
             }

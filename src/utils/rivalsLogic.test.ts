@@ -897,3 +897,96 @@ test('assets folder cleanup and README branding requirements hold', () => {
   assert.equal(/RIVALS Studio/i.test(readme), false);
   assert.equal(readme.includes('aistudio'), false);
 });
+
+test('formatProxyListenerSummary handles online, fallback loopback IP, starting, and blocker errors', async () => {
+  const { formatProxyListenerSummary } = await import('./desktopBridge.ts');
+  assert.deepEqual(formatProxyListenerSummary(null, false), {
+    online: false,
+    label: 'Desktop Only',
+    detail: null,
+  });
+  assert.deepEqual(formatProxyListenerSummary(null, true), {
+    online: false,
+    label: 'Starting Port 443...',
+    detail: null,
+  });
+  assert.deepEqual(
+    formatProxyListenerSummary({ proxyPort: 443, proxyBindIp: '127.0.0.2', proxyError: null }, true),
+    {
+      online: true,
+      label: 'HTTPS 127.0.0.2:443',
+      detail: null,
+    },
+  );
+  assert.deepEqual(
+    formatProxyListenerSummary(
+      { proxyPort: 0, proxyBindIp: '127.0.0.1', proxyError: 'nginx.exe (PID 4120) is already using TCP port 443' },
+      true,
+    ),
+    {
+      online: false,
+      label: 'Port Offline',
+      detail: 'nginx.exe (PID 4120) is already using TCP port 443',
+    },
+  );
+});
+
+test('3D asset integrity guards and low-load build script settings remain enforced', () => {
+  const root = process.cwd();
+  const proxyRs = fs.readFileSync(path.join(root, 'src-tauri/src/proxy.rs'), 'utf8');
+  const cacheRs = fs.readFileSync(path.join(root, 'src-tauri/src/cache.rs'), 'utf8');
+  const resolveRs = fs.readFileSync(path.join(root, 'src-tauri/src/rbx_cache/resolve.rs'), 'utf8');
+  const cacheModRs = fs.readFileSync(path.join(root, 'src-tauri/src/rbx_cache/mod.rs'), 'utf8');
+  const buildBat = fs.readFileSync(path.join(root, 'setup_and_build.bat'), 'utf8');
+
+  // Never intercept fts.rbxcdn.com or contentdelivery.roblox.com in hosts or proxy upstream list
+  const proxyHostsBlock = proxyRs.match(/const PROXY_UPSTREAM_HOSTS[^;]+;/)?.[0] ?? '';
+  assert.ok(proxyHostsBlock.length > 0);
+  assert.equal(proxyHostsBlock.includes('fts.rbxcdn.com'), false);
+  assert.equal(proxyHostsBlock.includes('contentdelivery.roblox.com'), false);
+  assert.equal(proxyRs.includes('resp.bytes().await.unwrap_or_default()'), false);
+  assert.equal(proxyRs.includes('invalidate_doh'), false);
+  assert.equal(proxyRs.includes('pinned_hosts.write().await.clear()'), false);
+  assert.equal(proxyRs.includes('refresh_doh_after_connect_error'), true);
+  assert.equal(proxyRs.includes('fwd_headers.append(rname, rval)'), true);
+  assert.equal(proxyRs.includes('Accept-Encoding", "gzip, zstd"'), false);
+  assert.equal(proxyRs.includes('HeaderValue::from_static("gzip")'), true);
+  assert.equal(proxyRs.includes('let force_json_encoding = patch_fflags || has_batch_matches;'), true);
+  assert.equal(proxyRs.includes('StatusCode::NOT_MODIFIED'), true);
+  assert.equal(proxyRs.includes('Err(_) => Bytes::new()'), false);
+  assert.equal(proxyRs.includes('"expect"'), true);
+  assert.equal(proxyRs.includes('if force_json_encoding && lower == "accept-encoding"'), true);
+  assert.equal(cacheRs.includes('{ip_safe} fts.rbxcdn.com'), false);
+  assert.equal(cacheRs.includes('{ip_safe} contentdelivery.roblox.com'), false);
+  assert.equal(cacheRs.includes('!content.contains("fts.rbxcdn.com")'), true);
+  assert.equal(cacheRs.includes('!content.contains("contentdelivery.roblox.com")'), true);
+
+  // Never delete shared /assets/batch locators or blanket-delete unrelated game audio
+  assert.equal(cacheModRs.includes('matches_locator_target'), false);
+  assert.equal(cacheModRs.includes('is_audio_entry\n                || (is_proxy_override'), false);
+  assert.equal(cacheModRs.includes('if is_locator {'), true);
+  assert.equal(cacheModRs.includes('resolve::collect_target_locator_urls'), true);
+  assert.equal(resolveRs.includes('pub(crate) fn collect_target_locator_urls'), true);
+  assert.equal(resolveRs.includes('pub(crate) fn url_matches_any_location'), true);
+  assert.equal(resolveRs.includes('36a43104124049d68586aaa998f04750'), true);
+  assert.equal(resolveRs.includes('46e6a02493d027a62cc5e9b8b387fe34'), true);
+
+  // Full POST /v3/assets/batch schema support (preserving {"assets": [...]} without bogus locations)
+  assert.equal(proxyRs.includes('uri_lower.contains("/v3/assets/batch")'), true);
+  assert.equal(proxyRs.includes('serde_json::json!({ "assets": assets })'), true);
+  assert.equal(proxyRs.includes('else if !is_v3 {'), true);
+
+  // Versioned IdMap v3 reset + strict TargetMediaKind isolation + /v1/content?hash= cdn_base_key guard
+  assert.equal(resolveRs.includes('const IDMAP_SCHEMA_VERSION: u32 = 3;'), true);
+  assert.equal(resolveRs.includes('pub enum TargetMediaKind'), true);
+  assert.equal(resolveRs.includes('"hash="'), true);
+  assert.equal(resolveRs.includes('entry_compatible_for_id'), true);
+  assert.equal(cacheModRs.includes('TargetMediaKind::Image'), true);
+  assert.equal(cacheModRs.includes('TargetMediaKind::Audio'), true);
+  assert.equal(cacheModRs.includes('TargetMediaKind::Mesh'), true);
+
+  // setup_and_build.bat runs single-pass release compilation at below-normal priority with bounded jobs
+  assert.equal(buildBat.includes('CARGO_BUILD_JOBS'), true);
+  assert.equal(buildBat.includes('/belownormal'), true);
+});
+

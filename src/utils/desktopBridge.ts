@@ -30,7 +30,32 @@ export interface HostRobloxStatus {
   hasHttpCache: boolean;
   desktopApp?: boolean;
   proxyPort?: number;
+  proxyBindIp?: string;
+  proxyError?: string | null;
   hostsActive?: boolean;
+}
+
+export function formatProxyListenerSummary(
+  status: Pick<HostRobloxStatus, 'proxyPort' | 'proxyBindIp' | 'proxyError'> | null,
+  runningInTauri: boolean,
+): { online: boolean; label: string; detail: string | null } {
+  if (!runningInTauri) {
+    return { online: false, label: 'Desktop Only', detail: null };
+  }
+  if (!status) {
+    return { online: false, label: 'Starting Port 443...', detail: null };
+  }
+  if (status.proxyPort === 443) {
+    const ip = status.proxyBindIp?.trim() || '127.0.0.1';
+    return { online: true, label: `HTTPS ${ip}:443`, detail: null };
+  }
+  return {
+    online: false,
+    label: 'Port Offline',
+    detail:
+      status.proxyError?.trim() ||
+      'Port 443 could not bind. Check if another program is holding TCP port 443 or run Flint.exe as Administrator.',
+  };
 }
 
 export interface ApplyClientPayload {
@@ -54,6 +79,8 @@ export interface ApplyClientResult {
   closedRoblox?: boolean;
   proxyRulesLoaded?: number;
   proxyPort?: number;
+  proxyBindIp?: string;
+  proxyError?: string | null;
   cachePatchedEntries?: number;
   cacheMatchedTargets?: number;
   cacheWaitingTargets?: number;

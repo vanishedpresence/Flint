@@ -578,14 +578,14 @@ impl Store {
             let written = std::fs::write(&tmp, &new)
                 .with_context(|| format!("writing {}", tmp.display()))
                 .and_then(|()| {
+                    std::fs::rename(&tmp, &path)
+                        .with_context(|| format!("replacing {}", path.display()))
+                })
+                .and_then(|()| {
                     Ok(tx.execute(
                         "UPDATE files SET content = NULL, size = ?2 WHERE id = ?1",
                         params![&id[..], new.len() as i64],
                     )?)
-                })
-                .and_then(|_| {
-                    std::fs::rename(&tmp, &path)
-                        .with_context(|| format!("replacing {}", path.display()))
                 });
             if let Err(e) = written {
                 let _ = std::fs::remove_file(&tmp);

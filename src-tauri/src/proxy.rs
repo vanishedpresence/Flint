@@ -18,12 +18,14 @@ use std::fs;
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use tokio::net::TcpListener;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex as AsyncMutex, RwLock};
 use tokio_rustls::TlsAcceptor;
 use tracing::{info, warn};
+
+const PROXY_UPSTREAM_HOSTS: [&str; 1] = ["assetdelivery.roblox.com"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum AssetKind {
@@ -118,26 +120,75 @@ pub struct CustomFflagsState {
     pub flags: HashMap<String, Value>,
 }
 
+const DOH_REFRESH_TTL_MS: u64 = 5 * 60 * 1000;
+const DOH_UNPINNED_RETRY_MS: u64 = 2_000;
+const DOH_REFRESH_FAILURE_RETRY_MS: u64 = 15_000;
+
+fn now_epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn base_upstream_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .no_gzip()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(60))
+        .pool_idle_timeout(std::time::Duration::from_secs(30))
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .pool_max_idle_per_host(32)
+}
+
+fn should_attempt_doh_refresh(
+    has_pinned: bool,
+    stale: bool,
+    last_try_ms: u64,
+    now_ms: u64,
+) -> bool {
+    if has_pinned && !stale {
+        return false;
+    }
+    if last_try_ms == 0 {
+        return true;
+    }
+    let min_wait = if has_pinned {
+        DOH_REFRESH_FAILURE_RETRY_MS
+    } else {
+        DOH_UNPINNED_RETRY_MS
+    };
+    now_ms.saturating_sub(last_try_ms) >= min_wait
+}
+
 pub struct ProxyState {
     pub id_map: RwLock<HashMap<String, AssetPayload>>,
     pub custom_fflags: RwLock<CustomFflagsState>,
     pub upstream: RwLock<reqwest::Client>,
+    pub pinned_hosts: RwLock<HashMap<String, Vec<SocketAddr>>>,
+    pub doh_init_mutex: AsyncMutex<()>,
     pub doh_ready: AtomicBool,
+    pub doh_generation: AtomicU64,
+    pub last_doh_attempt_ms: AtomicU64,
+    pub last_doh_refresh_ms: AtomicU64,
 }
 
 impl ProxyState {
     pub fn empty() -> Self {
-        let default_client = reqwest::Client::builder()
-            .no_gzip()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(20))
+        let default_client = base_upstream_client_builder()
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             id_map: RwLock::new(HashMap::new()),
             custom_fflags: RwLock::new(CustomFflagsState::default()),
             upstream: RwLock::new(default_client),
+            pinned_hosts: RwLock::new(HashMap::new()),
+            doh_init_mutex: AsyncMutex::new(()),
             doh_ready: AtomicBool::new(false),
+            doh_generation: AtomicU64::new(0),
+            last_doh_attempt_ms: AtomicU64::new(0),
+            last_doh_refresh_ms: AtomicU64::new(0),
         }
     }
 
@@ -152,38 +203,98 @@ impl ProxyState {
         );
     }
 
-    pub async fn ensure_doh_upstream(&self) -> reqwest::Client {
-        if !self.doh_ready.load(Ordering::Relaxed) {
-            let resolver_client = reqwest::Client::builder()
-                .timeout(std::time::Duration::from_secs(5))
-                .build()
-                .unwrap_or_default();
+    pub async fn is_host_pinned(&self, host: &str) -> bool {
+        let guard = self.pinned_hosts.read().await;
+        guard.get(host).is_some_and(|v| !v.is_empty())
+    }
 
-            let hosts = [
-                "assetdelivery.roblox.com",
-                "contentdelivery.roblox.com",
-                "fts.rbxcdn.com",
-            ];
-            let mut builder = reqwest::Client::builder()
-                .no_gzip()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(20));
+    pub fn current_doh_generation(&self) -> u64 {
+        self.doh_generation.load(Ordering::Acquire)
+    }
 
-            let mut any_resolved = false;
-            for host in hosts {
-                let addrs = resolve_host_doh(&resolver_client, host).await;
-                if !addrs.is_empty() {
-                    builder = builder.resolve_to_addrs(host, &addrs);
-                    any_resolved = true;
-                    info!("Pinned DoH upstream IPs for {}: {:?}", host, addrs);
-                }
+    /// Triggers a generation-guarded DoH refresh WITHOUT wiping known-good `pinned_hosts`.
+    /// Existing pinned IPs continue serving traffic until new valid IPs are resolved.
+    pub async fn refresh_doh_after_connect_error(&self, seen_generation: u64) -> bool {
+        let _guard = self.doh_init_mutex.lock().await;
+        if self.doh_generation.load(Ordering::Acquire) != seen_generation {
+            // Another concurrent request already refreshed DoH IPs.
+            return true;
+        }
+        let now_ms = now_epoch_ms();
+        let last_try = self.last_doh_attempt_ms.load(Ordering::Acquire);
+        let has_pinned = !self.pinned_hosts.read().await.is_empty();
+        let min_wait = if has_pinned {
+            DOH_REFRESH_FAILURE_RETRY_MS
+        } else {
+            DOH_UNPINNED_RETRY_MS
+        };
+        if last_try > 0 && now_ms.saturating_sub(last_try) < min_wait {
+            return false;
+        }
+        self.resolve_and_apply_doh_locked(now_ms).await
+    }
+
+    async fn resolve_and_apply_doh_locked(&self, now_ms: u64) -> bool {
+        self.last_doh_attempt_ms.store(now_ms, Ordering::Release);
+        let resolver_client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(2500))
+            .build()
+            .unwrap_or_default();
+
+        let mut next_pinned = HashMap::new();
+        for &host in &PROXY_UPSTREAM_HOSTS {
+            let addrs = resolve_host_doh(&resolver_client, host).await;
+            if !addrs.is_empty() {
+                info!("Pinned DoH upstream IPs for {}: {:?}", host, addrs);
+                next_pinned.insert(host.to_string(), addrs);
             }
+        }
 
-            if any_resolved {
-                if let Ok(client) = builder.build() {
-                    *self.upstream.write().await = client;
-                    self.doh_ready.store(true, Ordering::Relaxed);
-                }
+        if next_pinned.is_empty() {
+            return false;
+        }
+
+        let all_pinned = {
+            let mut g = self.pinned_hosts.write().await;
+            for (host, addrs) in next_pinned {
+                g.insert(host, addrs);
+            }
+            g.clone()
+        };
+        let all_ready = PROXY_UPSTREAM_HOSTS
+            .iter()
+            .all(|h| all_pinned.get(*h).is_some_and(|v| !v.is_empty()));
+        let mut builder = base_upstream_client_builder();
+        for (host, addrs) in &all_pinned {
+            builder = builder.resolve_to_addrs(host, addrs);
+        }
+        if let Ok(client) = builder.build() {
+            *self.upstream.write().await = client;
+            self.doh_generation.fetch_add(1, Ordering::Release);
+        }
+        if all_ready {
+            self.last_doh_refresh_ms.store(now_ms, Ordering::Release);
+            self.doh_ready.store(true, Ordering::Release);
+        }
+        true
+    }
+
+    pub async fn ensure_doh_upstream(&self) -> reqwest::Client {
+        let now_ms = now_epoch_ms();
+        let ready = self.doh_ready.load(Ordering::Acquire);
+        let last_refresh = self.last_doh_refresh_ms.load(Ordering::Acquire);
+        let stale = ready && now_ms.saturating_sub(last_refresh) >= DOH_REFRESH_TTL_MS;
+        let last_try = self.last_doh_attempt_ms.load(Ordering::Acquire);
+
+        if should_attempt_doh_refresh(ready, stale, last_try, now_ms) {
+            let _guard = self.doh_init_mutex.lock().await;
+            let now_ms = now_epoch_ms();
+            let ready = self.doh_ready.load(Ordering::Acquire);
+            let last_refresh = self.last_doh_refresh_ms.load(Ordering::Acquire);
+            let stale = ready && now_ms.saturating_sub(last_refresh) >= DOH_REFRESH_TTL_MS;
+            let last_try = self.last_doh_attempt_ms.load(Ordering::Acquire);
+            if should_attempt_doh_refresh(ready, stale, last_try, now_ms) {
+                let _ = self.resolve_and_apply_doh_locked(now_ms).await;
             }
         }
         self.upstream.read().await.clone()
@@ -284,6 +395,9 @@ fn content_type_for_file(file: &str) -> &'static str {
 async fn resolve_host_doh(client: &reqwest::Client, host: &str) -> Vec<SocketAddr> {
     let urls = [
         format!("https://1.1.1.1/dns-query?name={}&type=A", host),
+        format!("https://1.0.0.1/dns-query?name={}&type=A", host),
+        format!("https://8.8.8.8/resolve?name={}&type=A", host),
+        format!("https://8.8.4.4/resolve?name={}&type=A", host),
         format!("https://dns.google/resolve?name={}&type=A", host),
     ];
     for url in urls {
@@ -293,6 +407,9 @@ async fn resolve_host_doh(client: &reqwest::Client, host: &str) -> Vec<SocketAdd
             .send()
             .await
         {
+            if !resp.status().is_success() {
+                continue;
+            }
             if let Ok(bytes) = resp.bytes().await {
                 if let Ok(json) = serde_json::from_slice::<Value>(&bytes) {
                     let mut addrs = Vec::new();
@@ -319,59 +436,11 @@ async fn resolve_host_doh(client: &reqwest::Client, host: &str) -> Vec<SocketAdd
     Vec::new()
 }
 
-pub fn ensure_tls_acceptor(cert_dir: &Path) -> Result<(TlsAcceptor, PathBuf, String)> {
-    fs::create_dir_all(cert_dir)?;
-    let ca_pem_path = cert_dir.join("Flint-CA.cer");
-    let ca_der_path = cert_dir.join("ca_cert.der");
-    let leaf_der_path = cert_dir.join("leaf_cert.der");
-    let leaf_key_path = cert_dir.join("leaf_key.der");
-    let san_marker = cert_dir.join("san_v4.marker");
-
-    let (ca_pem, ca_der, leaf_der, leaf_key_bytes) = if ca_pem_path.exists()
-        && ca_der_path.exists()
-        && leaf_der_path.exists()
-        && leaf_key_path.exists()
-        && san_marker.exists()
-    {
-        (
-            fs::read_to_string(&ca_pem_path)?,
-            fs::read(&ca_der_path)?,
-            fs::read(&leaf_der_path)?,
-            fs::read(&leaf_key_path)?,
-        )
-    } else {
-        let mut ca_params = CertificateParams::default();
-        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        let mut dn = DistinguishedName::new();
-        dn.push(DnType::CommonName, "Flint Local Asset CA");
-        ca_params.distinguished_name = dn;
-        let ca_key = KeyPair::generate()?;
-        let ca_cert = ca_params.self_signed(&ca_key)?;
-        let ca_pem_str = ca_cert.pem();
-
-        let leaf_params = CertificateParams::new(vec![
-            "assetdelivery.roblox.com".to_string(),
-            "contentdelivery.roblox.com".to_string(),
-            "fts.rbxcdn.com".to_string(),
-            "*.rbxcdn.com".to_string(),
-            "localhost".to_string(),
-        ])?;
-        let leaf_key = KeyPair::generate()?;
-        let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key)?;
-
-        let ca_der_vec = ca_cert.der().to_vec();
-        let leaf_der_vec = leaf_cert.der().to_vec();
-        let leaf_key_vec = leaf_key.serialize_der();
-
-        fs::write(&ca_pem_path, &ca_pem_str)?;
-        fs::write(&ca_der_path, &ca_der_vec)?;
-        fs::write(&leaf_der_path, &leaf_der_vec)?;
-        fs::write(&leaf_key_path, &leaf_key_vec)?;
-        fs::write(&san_marker, b"v4")?;
-
-        (ca_pem_str, ca_der_vec, leaf_der_vec, leaf_key_vec)
-    };
-
+fn build_server_config(
+    ca_der: Vec<u8>,
+    leaf_der: Vec<u8>,
+    leaf_key_bytes: Vec<u8>,
+) -> Result<ServerConfig> {
     let cert_chain = vec![
         CertificateDer::from(leaf_der),
         CertificateDer::from(ca_der),
@@ -382,8 +451,81 @@ pub fn ensure_tls_acceptor(cert_dir: &Path) -> Result<(TlsAcceptor, PathBuf, Str
         .with_no_client_auth()
         .with_single_cert(cert_chain, key_der)?;
     server_config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(server_config)
+}
 
-    Ok((TlsAcceptor::from(Arc::new(server_config)), ca_pem_path, ca_pem))
+pub fn ensure_tls_acceptor(cert_dir: &Path) -> Result<(TlsAcceptor, PathBuf, String)> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    fs::create_dir_all(cert_dir)?;
+    let ca_pem_path = cert_dir.join("Flint-CA.cer");
+    let ca_der_path = cert_dir.join("ca_cert.der");
+    let leaf_der_path = cert_dir.join("leaf_cert.der");
+    let leaf_key_path = cert_dir.join("leaf_key.der");
+    let san_marker = cert_dir.join("san_v4.marker");
+
+    if ca_pem_path.exists()
+        && ca_der_path.exists()
+        && leaf_der_path.exists()
+        && leaf_key_path.exists()
+        && san_marker.exists()
+    {
+        if let (Ok(ca_pem), Ok(ca_der), Ok(leaf_der), Ok(leaf_key_bytes)) = (
+            fs::read_to_string(&ca_pem_path),
+            fs::read(&ca_der_path),
+            fs::read(&leaf_der_path),
+            fs::read(&leaf_key_path),
+        ) {
+            match build_server_config(ca_der, leaf_der, leaf_key_bytes) {
+                Ok(server_config) => {
+                    return Ok((TlsAcceptor::from(Arc::new(server_config)), ca_pem_path, ca_pem));
+                }
+                Err(err) => {
+                    warn!("Cached TLS certificate failed validation ({}), regenerating.", err);
+                }
+            }
+        }
+        for stale in [
+            &ca_pem_path,
+            &ca_der_path,
+            &leaf_der_path,
+            &leaf_key_path,
+            &san_marker,
+        ] {
+            let _ = fs::remove_file(stale);
+        }
+    }
+
+    let mut ca_params = CertificateParams::default();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let mut dn = DistinguishedName::new();
+    dn.push(DnType::CommonName, "Flint Local Asset CA");
+    ca_params.distinguished_name = dn;
+    let ca_key = KeyPair::generate()?;
+    let ca_cert = ca_params.self_signed(&ca_key)?;
+    let ca_pem_str = ca_cert.pem();
+
+    let leaf_params = CertificateParams::new(vec![
+        "assetdelivery.roblox.com".to_string(),
+        "contentdelivery.roblox.com".to_string(),
+        "fts.rbxcdn.com".to_string(),
+        "*.rbxcdn.com".to_string(),
+        "localhost".to_string(),
+    ])?;
+    let leaf_key = KeyPair::generate()?;
+    let leaf_cert = leaf_params.signed_by(&leaf_key, &ca_cert, &ca_key)?;
+
+    let ca_der_vec = ca_cert.der().to_vec();
+    let leaf_der_vec = leaf_cert.der().to_vec();
+    let leaf_key_vec = leaf_key.serialize_der();
+
+    fs::write(&ca_pem_path, &ca_pem_str)?;
+    fs::write(&ca_der_path, &ca_der_vec)?;
+    fs::write(&leaf_der_path, &leaf_der_vec)?;
+    fs::write(&leaf_key_path, &leaf_key_vec)?;
+    fs::write(&san_marker, b"v4")?;
+
+    let server_config = build_server_config(ca_der_vec, leaf_der_vec, leaf_key_vec)?;
+    Ok((TlsAcceptor::from(Arc::new(server_config)), ca_pem_path, ca_pem_str))
 }
 
 fn normalize_asset_id(raw: &str) -> Option<String> {
@@ -412,7 +554,15 @@ fn extract_asset_id(uri: &str) -> Option<String> {
             let rest = &uri[pos + prefix.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty() {
-                return Some(digits);
+                let after = &rest[digits.len()..];
+                let ok_after = if matches!(prefix, "/assets/" | "/asset/") {
+                    after.is_empty() || matches!(after.as_bytes()[0], b'?' | b'&' | b'#')
+                } else {
+                    after.is_empty() || matches!(after.as_bytes()[0], b'/' | b'?' | b'&' | b'#')
+                };
+                if ok_after {
+                    return Some(digits);
+                }
             }
         }
     }
@@ -424,9 +574,9 @@ fn extract_asset_id(uri: &str) -> Option<String> {
                 None => continue,
             };
             if k.eq_ignore_ascii_case("id") || k.eq_ignore_ascii_case("assetid") {
-                let digits: String = v.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if !digits.is_empty() {
-                    return Some(digits);
+                let v_clean = v.split('#').next().unwrap_or(v);
+                if !v_clean.is_empty() && v_clean.chars().all(|c| c.is_ascii_digit()) {
+                    return Some(v_clean.to_string());
                 }
             }
         }
@@ -775,29 +925,65 @@ fn inspect_batch_requests(
             continue;
         };
         if let Some(payload) = id_map.get(&aid) {
-            let req_id = item
-                .get("requestId")
-                .and_then(|v| {
-                    if let Some(n) = v.as_u64() {
-                        Some(n.to_string())
-                    } else {
-                        v.as_str().map(|s| s.to_string())
-                    }
-                })
-                .unwrap_or_else(|| idx.to_string());
+            let req_id_opt = item.get("requestId").and_then(|v| {
+                if let Some(n) = v.as_u64() {
+                    Some(n.to_string())
+                } else {
+                    v.as_str()
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                }
+            });
             let kind = payload.kind();
             let item_str = item.to_string().to_ascii_lowercase();
             let is_ktx2 = kind == AssetKind::Image && item_str.contains("ktx2");
-            matches.insert(req_id, (aid.clone(), is_ktx2, kind));
+            if let Some(req_id) = req_id_opt {
+                matches.insert(req_id, (aid.clone(), is_ktx2, kind));
+            }
             by_idx.insert(idx, (aid, is_ktx2, kind));
         }
     }
     (matches, by_idx, total_count)
 }
 
+fn asset_type_id_for_kind(kind: AssetKind) -> u32 {
+    match kind {
+        AssetKind::Image => 1,
+        AssetKind::Audio => 3,
+        AssetKind::Mesh => 4,
+    }
+}
+
 fn synthesize_batch_response(
     batch_matches: &HashMap<String, (String, bool, AssetKind)>,
+    is_v3: bool,
 ) -> Option<Vec<u8>> {
+    if is_v3 {
+        let assets: Vec<Value> = batch_matches
+            .iter()
+            .map(|(req_id, (aid, is_ktx2, kind))| {
+                let use_ktx2 = *kind == AssetKind::Image && *is_ktx2;
+                let url = if use_ktx2 {
+                    format!(
+                        "https://assetdelivery.roblox.com/rivals-override/{}?ktx2=1",
+                        aid
+                    )
+                } else {
+                    format!("https://assetdelivery.roblox.com/rivals-override/{}", aid)
+                };
+                let aid_num = aid.parse::<u64>().unwrap_or(0);
+                serde_json::json!({
+                    "requestId": req_id,
+                    "assetId": aid_num,
+                    "assetTypeId": asset_type_id_for_kind(*kind),
+                    "versionNumber": 1,
+                    "location": url
+                })
+            })
+            .collect();
+        return serde_json::to_vec(&serde_json::json!({ "assets": assets })).ok();
+    }
+
     let synth: Vec<Value> = batch_matches
         .iter()
         .map(|(req_id, (aid, is_ktx2, kind))| {
@@ -838,6 +1024,7 @@ fn rewrite_batch_entry(
     aid: &str,
     default_ktx2: bool,
     kind: AssetKind,
+    is_v3: bool,
 ) {
     let override_plain = format!("https://assetdelivery.roblox.com/rivals-override/{}", aid);
     let override_ktx2 = format!("https://assetdelivery.roblox.com/rivals-override/{}?ktx2=1", aid);
@@ -847,7 +1034,12 @@ fn rewrite_batch_entry(
     } else {
         &override_plain
     };
-    info!("Rewriting batch Asset ID {} -> {}", aid, primary_url);
+    info!(
+        "Rewriting {} batch Asset ID {} -> {}",
+        if is_v3 { "v3" } else { "v1/v2" },
+        aid,
+        primary_url
+    );
 
     if let Some(obj) = entry.as_object_mut() {
         obj.insert("location".to_string(), Value::String(primary_url.clone()));
@@ -861,8 +1053,28 @@ fn rewrite_batch_entry(
                 }
             }
         };
+        if is_v3 {
+            if !obj.contains_key("assetId") {
+                if let Ok(n) = aid.parse::<u64>() {
+                    obj.insert("assetId".to_string(), Value::from(n));
+                }
+            }
+            let needs_type = obj
+                .get("assetTypeId")
+                .and_then(|v| v.as_u64())
+                .map_or(true, |t| t == 0);
+            if needs_type {
+                obj.insert(
+                    "assetTypeId".to_string(),
+                    Value::from(asset_type_id_for_kind(kind)),
+                );
+            }
+            if !obj.contains_key("versionNumber") {
+                obj.insert("versionNumber".to_string(), Value::from(1u32));
+            }
+        }
         if let Some(locs) = obj.get_mut("locations").and_then(|v| v.as_array_mut()) {
-            if locs.is_empty() {
+            if locs.is_empty() && !is_v3 {
                 locs.push(serde_json::json!({
                     "assetFormat": fmt_label,
                     "location": primary_url
@@ -894,7 +1106,7 @@ fn rewrite_batch_entry(
                     }
                 }
             }
-        } else {
+        } else if !is_v3 {
             obj.insert(
                 "locations".to_string(),
                 serde_json::json!([{
@@ -955,30 +1167,47 @@ fn inject_custom_fflags(
     true
 }
 
+fn header_accepts_gzip(headers: &hyper::HeaderMap) -> bool {
+    headers
+        .get_all("accept-encoding")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|s| s.to_ascii_lowercase().contains("gzip"))
+}
+
+fn is_gzip_encoding(encoding: Option<&str>) -> bool {
+    encoding.is_some_and(|e| e.to_ascii_lowercase().contains("gzip"))
+}
+
 async fn handle_request(
     req: Request<hyper::body::Incoming>,
     state: Arc<ProxyState>,
 ) -> Result<Response<Full<Bytes>>, hyper::Error> {
+    if req.headers().contains_key("x-flint-proxy-hop") {
+        warn!("Blocked recursive local proxy loop for {}", req.uri());
+        return Ok(Response::builder()
+            .status(StatusCode::BAD_GATEWAY)
+            .body(Full::new(Bytes::from_static(b"Proxy loop detected")))
+            .unwrap());
+    }
+
     let method = req.method().clone();
     let uri_str = req.uri().to_string();
-    let host = req
-        .headers()
+    let req_headers = req.headers().clone();
+    let host = req_headers
         .get("host")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("assetdelivery.roblox.com")
         .to_string();
-    let req_encoding = req
-        .headers()
+    let req_encoding = req_headers
         .get("content-encoding")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    let range_header = req
-        .headers()
+    let range_header = req_headers
         .get("range")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
-    let accept_header = req
-        .headers()
+    let accept_header = req_headers
         .get("accept")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
@@ -1008,35 +1237,25 @@ async fn handle_request(
         }
     }
 
+    let body_bytes = match req.into_body().collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(err) => {
+            warn!("Failed reading client request body for {}: {}", uri_str, err);
+            return Ok(Response::builder()
+                .status(StatusCode::BAD_REQUEST)
+                .body(Full::new(Bytes::from_static(b"Incomplete request body")))
+                .unwrap());
+        }
+    };
+
     let ff_state = state.custom_fflags.read().await.clone();
     let has_id_overrides = !state.id_map.read().await.is_empty();
     let is_settings_req = is_client_settings_request(&host, &uri_str);
     let patch_fflags = is_settings_req && (ff_state.enabled || has_id_overrides);
+    let uri_lower = uri_str.to_ascii_lowercase();
+    let is_batch = method == Method::POST && uri_lower.contains("/assets/batch");
+    let is_batch_v3 = is_batch && uri_lower.contains("/v3/assets/batch");
 
-    let mut fwd_headers = Vec::new();
-    for (name, value) in req.headers() {
-        let lower = name.as_str().to_ascii_lowercase();
-        if lower == "host"
-            || lower == "content-length"
-            || lower == "connection"
-            || lower == "accept-encoding"
-        {
-            continue;
-        }
-        if patch_fflags && (lower == "if-none-match" || lower == "if-modified-since") {
-            continue;
-        }
-        if let Ok(v) = value.to_str() {
-            fwd_headers.push((name.as_str().to_string(), v.to_string()));
-        }
-    }
-
-    let body_bytes = match req.into_body().collect().await {
-        Ok(collected) => collected.to_bytes(),
-        Err(_) => Bytes::new(),
-    };
-
-    let is_batch = method == Method::POST && uri_str.to_ascii_lowercase().contains("/assets/batch");
     let mut batch_matches: HashMap<String, (String, bool, AssetKind)> = HashMap::new();
     let mut batch_by_idx: HashMap<usize, (String, bool, AssetKind)> = HashMap::new();
     let mut batch_total_count = 0usize;
@@ -1051,23 +1270,130 @@ async fn handle_request(
         }
     }
 
+    let has_batch_matches = is_batch && (!batch_matches.is_empty() || !batch_by_idx.is_empty());
+    if has_batch_matches {
+        info!(
+            "Intercepted {} batch ({} matched of {} requested)",
+            if is_batch_v3 { "v3" } else { "v1/v2" },
+            batch_by_idx.len().max(batch_matches.len()),
+            batch_total_count
+        );
+    }
+    // Only override Accept-Encoding when we actually intend to parse/rewrite the JSON response.
+    // Non-matching batches (models, sounds, animations) pass through untouched.
+    let force_json_encoding = patch_fflags || has_batch_matches;
+    let client_accepts_gzip = header_accepts_gzip(&req_headers);
+
+    let mut fwd_headers = reqwest::header::HeaderMap::new();
+    for (name, value) in &req_headers {
+        let lower = name.as_str().to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "host"
+                | "content-length"
+                | "connection"
+                | "keep-alive"
+                | "proxy-connection"
+                | "proxy-authorization"
+                | "transfer-encoding"
+                | "te"
+                | "trailer"
+                | "upgrade"
+                | "expect"
+        ) {
+            continue;
+        }
+        if force_json_encoding && lower == "accept-encoding" {
+            continue;
+        }
+        if patch_fflags && (lower == "if-none-match" || lower == "if-modified-since") {
+            continue;
+        }
+        if let (Ok(rname), Ok(rval)) = (
+            reqwest::header::HeaderName::from_bytes(name.as_str().as_bytes()),
+            reqwest::header::HeaderValue::from_bytes(value.as_bytes()),
+        ) {
+            fwd_headers.append(rname, rval);
+        }
+    }
+
+    let host_clean = host.split(':').next().unwrap_or(&host).to_ascii_lowercase();
     let client = state.ensure_doh_upstream().await;
-    let host_clean = host.split(':').next().unwrap_or(&host);
-    let upstream_url = format!("https://{}{}", host_clean, uri_str);
+    let seen_doh_gen = state.current_doh_generation();
+    if PROXY_UPSTREAM_HOSTS.contains(&host_clean.as_str())
+        && !state.is_host_pinned(&host_clean).await
+    {
+        warn!("Refusing unpinned passthrough for redirected host {}", host_clean);
+        if is_batch
+            && batch_total_count > 0
+            && batch_matches.len() == batch_total_count
+        {
+            if let Some(json_bytes) = synthesize_batch_response(&batch_matches, is_batch_v3) {
+                return Ok(Response::builder()
+                    .status(StatusCode::OK)
+                    .header("Content-Type", "application/json")
+                    .header("Content-Length", json_bytes.len().to_string())
+                    .header("Cache-Control", "no-store")
+                    .body(Full::new(Bytes::from(json_bytes)))
+                    .unwrap());
+            }
+        }
+        return Ok(Response::builder()
+            .status(StatusCode::BAD_GATEWAY)
+            .body(Full::new(Bytes::from_static(b"DoH upstream unavailable")))
+            .unwrap());
+    }
+
+    let upstream_url = if uri_str.starts_with("https://") || uri_str.starts_with("http://") {
+        uri_str.clone()
+    } else {
+        format!("https://{}{}", host_clean, uri_str)
+    };
     let reqwest_method =
         reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
 
-    let mut builder = client
-        .request(reqwest_method, &upstream_url)
-        .header("Accept-Encoding", "gzip");
-    for (k, v) in &fwd_headers {
-        builder = builder.header(k.as_str(), v.as_str());
-    }
-    if !body_bytes.is_empty() {
-        builder = builder.body(body_bytes.to_vec());
+    let full_batch_override =
+        is_batch && batch_total_count > 0 && batch_matches.len() == batch_total_count;
+    let can_retry =
+        method == Method::GET || method == Method::HEAD || method == Method::OPTIONS || is_batch;
+
+    let send_upstream = |c: reqwest::Client| {
+        let mut req_headers_out = fwd_headers.clone();
+        req_headers_out.insert(
+            reqwest::header::HeaderName::from_static("x-flint-proxy-hop"),
+            reqwest::header::HeaderValue::from_static("1"),
+        );
+        if force_json_encoding {
+            req_headers_out.insert(
+                reqwest::header::ACCEPT_ENCODING,
+                reqwest::header::HeaderValue::from_static("gzip"),
+            );
+        }
+        let mut b = c
+            .request(reqwest_method.clone(), &upstream_url)
+            .headers(req_headers_out);
+        if !body_bytes.is_empty() {
+            b = b.body(body_bytes.to_vec());
+        }
+        b.send()
+    };
+
+    let mut upstream_res = send_upstream(client.clone()).await;
+    if let Err(ref err) = upstream_res {
+        if can_retry && PROXY_UPSTREAM_HOSTS.contains(&host_clean.as_str()) {
+            let retry_client = if err.is_connect() {
+                let _ = state.refresh_doh_after_connect_error(seen_doh_gen).await;
+                state.upstream.read().await.clone()
+            } else {
+                client.clone()
+            };
+            if state.is_host_pinned(&host_clean).await {
+                upstream_res = send_upstream(retry_client).await;
+            }
+        }
     }
 
-    match builder.send().await {
+    match upstream_res {
         Ok(resp) => {
             let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::OK);
             let resp_headers = resp.headers().clone();
@@ -1075,8 +1401,29 @@ async fn handle_request(
                 .get("content-encoding")
                 .and_then(|v| v.to_str().ok())
                 .map(|s| s.to_string());
-            let mut resp_bytes = resp.bytes().await.unwrap_or_default();
+            let mut resp_bytes = match resp.bytes().await {
+                Ok(b) => b,
+                Err(err) => {
+                    warn!("Upstream body read failed for {}: {}", upstream_url, err);
+                    if full_batch_override {
+                        if let Some(json_bytes) = synthesize_batch_response(&batch_matches, is_batch_v3) {
+                            return Ok(Response::builder()
+                                .status(StatusCode::OK)
+                                .header("Content-Type", "application/json")
+                                .header("Content-Length", json_bytes.len().to_string())
+                                .header("Cache-Control", "no-store")
+                                .body(Full::new(Bytes::from(json_bytes)))
+                                .unwrap());
+                        }
+                    }
+                    return Ok(Response::builder()
+                        .status(StatusCode::BAD_GATEWAY)
+                        .body(Full::new(Bytes::from_static(b"Upstream body read failed")))
+                        .unwrap());
+                }
+            };
             let mut rewrote_json = false;
+            let mut decoded_passthrough = false;
 
             if patch_fflags && status == StatusCode::OK {
                 let decoded_resp = decompress_body(&resp_bytes, resp_encoding.as_deref());
@@ -1088,7 +1435,7 @@ async fn handle_request(
                         }
                     }
                 }
-            } else if is_batch && !batch_matches.is_empty() {
+            } else if has_batch_matches {
                 let decoded_resp = decompress_body(&resp_bytes, resp_encoding.as_deref());
                 if let Ok(mut val) = serde_json::from_slice::<Value>(&decoded_resp) {
                     let id_guard = state.id_map.read().await;
@@ -1102,19 +1449,35 @@ async fn handle_request(
                                     v.as_str().map(|s| s.to_string())
                                 }
                             });
-                            if let Some((aid, is_ktx2, kind)) =
-                                req_id_opt.as_deref().and_then(|rid| batch_matches.get(rid))
+                            let entry_aid = extract_item_asset_id(entry);
+                            if let Some((aid, is_ktx2, kind)) = req_id_opt
+                                .as_deref()
+                                .and_then(|rid| batch_matches.get(rid))
+                                .filter(|(aid, _, _)| {
+                                    entry_aid.as_deref().map_or(true, |ea| ea == aid.as_str())
+                                })
                             {
-                                rewrite_batch_entry(entry, aid, *is_ktx2, *kind);
+                                rewrite_batch_entry(entry, aid, *is_ktx2, *kind, is_batch_v3);
                                 rewrote_json = true;
-                            } else if let Some(aid) = extract_item_asset_id(entry) {
-                                if let Some(payload) = id_guard.get(&aid) {
-                                    rewrite_batch_entry(entry, &aid, false, payload.kind());
+                            } else if let Some(ref aid) = entry_aid {
+                                if let Some(payload) = id_guard.get(aid) {
+                                    let default_ktx2 = batch_by_idx
+                                        .get(&idx)
+                                        .filter(|(baid, _, _)| baid.as_str() == aid.as_str())
+                                        .map(|(_, ktx2, _)| *ktx2)
+                                        .unwrap_or(false);
+                                    rewrite_batch_entry(
+                                        entry,
+                                        aid,
+                                        default_ktx2,
+                                        payload.kind(),
+                                        is_batch_v3,
+                                    );
                                     rewrote_json = true;
                                 }
-                            } else if same_len {
+                            } else if same_len && entry_aid.is_none() && req_id_opt.is_none() {
                                 if let Some((aid, is_ktx2, kind)) = batch_by_idx.get(&idx) {
-                                    rewrite_batch_entry(entry, aid, *is_ktx2, *kind);
+                                    rewrite_batch_entry(entry, aid, *is_ktx2, *kind, is_batch_v3);
                                     rewrote_json = true;
                                 }
                             }
@@ -1135,10 +1498,10 @@ async fn handle_request(
                     }
                 }
 
-                // If upstream rejected private SFX/meshes (401/403/error object) without returning a batch array,
-                // synthesize a clean 200 OK locator array pointing to our local overrides.
-                if !rewrote_json {
-                    if let Some(json_bytes) = synthesize_batch_response(&batch_matches) {
+                // Only synthesize if ALL entries in the batch request were overridden
+                // (never silently drop non-overridden 3D character/world assets from a mixed batch).
+                if !rewrote_json && full_batch_override {
+                    if let Some(json_bytes) = synthesize_batch_response(&batch_matches, is_batch_v3) {
                         return Ok(Response::builder()
                             .status(StatusCode::OK)
                             .header("Content-Type", "application/json")
@@ -1150,24 +1513,61 @@ async fn handle_request(
                 }
             }
 
+            // If we forced gzip upstream for a request whose client didn't advertise gzip and
+            // we didn't end up rewriting the JSON body, decompress so Roblox receives plain bytes.
+            if !rewrote_json
+                && force_json_encoding
+                && !client_accepts_gzip
+                && is_gzip_encoding(resp_encoding.as_deref())
+            {
+                resp_bytes = Bytes::from(decompress_body(&resp_bytes, resp_encoding.as_deref()));
+                decoded_passthrough = true;
+            }
+
             let out_status = if rewrote_json { StatusCode::OK } else { status };
+            let no_body_status = out_status == StatusCode::NO_CONTENT
+                || out_status == StatusCode::NOT_MODIFIED
+                || out_status.is_informational();
             let mut out = Response::builder().status(out_status);
             for (name, val) in &resp_headers {
                 let lower = name.as_str().to_ascii_lowercase();
-                if lower == "transfer-encoding" || lower == "connection" {
+                if matches!(
+                    lower.as_str(),
+                    "transfer-encoding"
+                        | "connection"
+                        | "keep-alive"
+                        | "proxy-connection"
+                        | "te"
+                        | "upgrade"
+                        | "alt-svc"
+                ) {
+                    continue;
+                }
+                if no_body_status && (lower == "content-length" || lower == "content-encoding") {
+                    continue;
+                }
+                if decoded_passthrough && (lower == "content-encoding" || lower == "content-length")
+                {
                     continue;
                 }
                 if rewrote_json
-                    && (lower == "content-encoding"
+                    && (lower == "content-type"
+                        || lower == "content-encoding"
                         || lower == "content-length"
                         || lower == "etag"
                         || lower == "cache-control")
                 {
                     continue;
                 }
-                if let Ok(s) = val.to_str() {
-                    out = out.header(name.as_str(), s);
+                if let (Ok(hname), Ok(hval)) = (
+                    hyper::header::HeaderName::from_bytes(name.as_str().as_bytes()),
+                    hyper::header::HeaderValue::from_bytes(val.as_bytes()),
+                ) {
+                    out = out.header(hname, hval);
                 }
+            }
+            if decoded_passthrough && !no_body_status {
+                out = out.header("Content-Length", resp_bytes.len().to_string());
             }
             if rewrote_json {
                 out = out
@@ -1178,8 +1578,8 @@ async fn handle_request(
             Ok(out.body(Full::new(resp_bytes)).unwrap())
         }
         Err(err) => {
-            if is_batch && !batch_matches.is_empty() {
-                if let Some(json_bytes) = synthesize_batch_response(&batch_matches) {
+            if full_batch_override {
+                if let Some(json_bytes) = synthesize_batch_response(&batch_matches, is_batch_v3) {
                     return Ok(Response::builder()
                         .status(StatusCode::OK)
                         .header("Content-Type", "application/json")
@@ -1198,36 +1598,229 @@ async fn handle_request(
     }
 }
 
-pub async fn bind_and_run_proxy(acceptor: TlsAcceptor, state: Arc<ProxyState>) -> u16 {
-    let _ = state.ensure_doh_upstream().await;
+#[derive(Debug, Clone)]
+pub struct ProxyBindInfo {
+    pub port: u16,
+    pub bind_ip: String,
+}
 
-    let primary = SocketAddr::from(([127, 0, 0, 1], 443));
-    let listener = match TcpListener::bind(primary).await {
-        Ok(l) => l,
-        Err(err) => {
-            warn!(
-                "Port 443 unavailable for HTTPS asset proxy (direct cache engine remains active): {}",
-                err
-            );
-            return 0;
+#[cfg(target_os = "windows")]
+fn describe_port_443_blocker() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let out = Command::new("netstat")
+        .args(["-ano", "-p", "tcp"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut blocker_pid: Option<String> = None;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        let cols: Vec<&str> = trimmed.split_whitespace().collect();
+        if cols.len() >= 5
+            && cols[0].eq_ignore_ascii_case("TCP")
+            && cols[1].ends_with(":443")
+            && (cols[2] == "0.0.0.0:0"
+                || cols[2] == "[::]:0"
+                || cols[2] == "*:*"
+                || cols[3].eq_ignore_ascii_case("LISTENING"))
+            && cols[4] != "0"
+        {
+            blocker_pid = Some(cols[4].to_string());
+            break;
         }
+    }
+    let pid = blocker_pid?;
+    if pid == "4" {
+        return Some("Windows System / HTTP.sys (PID 4) or IIS/SSRS is holding TCP port 443".to_string());
+    }
+    if pid == std::process::id().to_string() {
+        return None;
+    }
+    let filter = format!("PID eq {}", pid);
+    if let Ok(tl) = Command::new("tasklist")
+        .args(["/FI", &filter, "/FO", "CSV", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let tl_str = String::from_utf8_lossy(&tl.stdout);
+        if let Some(first_line) = tl_str.lines().next() {
+            let trimmed = first_line.trim();
+            if trimmed.starts_with('"') {
+                if let Some(end_q) = trimmed[1..].find('"') {
+                    let proc_name = &trimmed[1..1 + end_q];
+                    return Some(format!("{} (PID {}) is already using TCP port 443", proc_name, pid));
+                }
+            }
+        }
+    }
+    Some(format!("Process PID {} is already using TCP port 443", pid))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn describe_port_443_blocker() -> Option<String> {
+    None
+}
+
+pub async fn bind_and_run_proxy(
+    acceptor: TlsAcceptor,
+    state: Arc<ProxyState>,
+) -> std::result::Result<ProxyBindInfo, String> {
+    let mut bound: Option<(TcpListener, String)> = None;
+    let mut last_err = String::new();
+
+    for octet in 1u8..=15u8 {
+        let addr = SocketAddr::from(([127, 0, 0, octet], 443));
+        match TcpListener::bind(addr).await {
+            Ok(listener) => {
+                bound = Some((listener, format!("127.0.0.{}", octet)));
+                break;
+            }
+            Err(err) => {
+                if octet == 1 {
+                    last_err = err.to_string();
+                }
+            }
+        }
+    }
+
+    let Some((listener, bind_ip)) = bound else {
+        let blocker = describe_port_443_blocker();
+        let detail = match blocker {
+            Some(proc_info) => format!("{} ({})", proc_info, last_err),
+            None => format!("Could not bind port 443 on 127.0.0.1-15: {}", last_err),
+        };
+        warn!(
+            "Port 443 unavailable for HTTPS asset proxy (direct cache engine remains active): {}",
+            detail
+        );
+        return Err(detail);
     };
 
-    info!("Flint HTTPS proxy active on https://127.0.0.1:443");
-    let _ = tokio::spawn(async move {
+    // Warm up Cloudflare/Google DoH DNS resolution in background so port 443 opens instantaneously.
+    let doh_state = state.clone();
+    tokio::spawn(async move {
+        let _ = doh_state.ensure_doh_upstream().await;
+    });
+
+    info!("Flint HTTPS proxy active on https://{}:443", bind_ip);
+    tokio::spawn(async move {
         loop {
             if let Ok((stream, _)) = listener.accept().await {
                 let acceptor = acceptor.clone();
                 let state = state.clone();
                 tokio::spawn(async move {
-                    if let Ok(tls_stream) = acceptor.accept(stream).await {
-                        let io = TokioIo::new(tls_stream);
-                        let svc = service_fn(move |req| handle_request(req, state.clone()));
-                        let _ = http1::Builder::new().serve_connection(io, svc).await;
+                    match acceptor.accept(stream).await {
+                        Ok(tls_stream) => {
+                            let io = TokioIo::new(tls_stream);
+                            let svc = service_fn(move |req| handle_request(req, state.clone()));
+                            if let Err(err) = http1::Builder::new().serve_connection(io, svc).await {
+                                tracing::debug!("Proxy HTTP/1 connection closed: {}", err);
+                            }
+                        }
+                        Err(err) => {
+                            tracing::debug!("Proxy TLS handshake failed: {}", err);
+                        }
                     }
                 });
             }
         }
     });
-    443
+
+    Ok(ProxyBindInfo { port: 443, bind_ip })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn doh_refresh_backoff_never_locks_out_unpinned_for_30s() {
+        assert!(should_attempt_doh_refresh(false, false, 0, 1_000));
+        assert!(!should_attempt_doh_refresh(false, false, 1_000, 2_500));
+        assert!(should_attempt_doh_refresh(false, false, 1_000, 3_000));
+        assert!(!should_attempt_doh_refresh(true, false, 1_000, 999_999));
+        assert!(!should_attempt_doh_refresh(true, true, 10_000, 20_000));
+        assert!(should_attempt_doh_refresh(true, true, 10_000, 25_000));
+    }
+
+    #[test]
+    fn extract_asset_id_ignores_api_subpaths() {
+        assert_eq!(
+            extract_asset_id("/v1/assets/12307734932/versions"),
+            None
+        );
+        assert_eq!(
+            extract_asset_id("/v1/asset/?id=7658055825&version=1"),
+            Some("7658055825".to_string())
+        );
+        assert_eq!(
+            extract_asset_id("/v1/assetid/13110130082"),
+            Some("13110130082".to_string())
+        );
+        assert_eq!(
+            extract_asset_id("/rivals-override/7658055825?ktx2=1"),
+            Some("7658055825".to_string())
+        );
+    }
+
+    #[test]
+    fn header_accepts_gzip_detects_encoding_accurately() {
+        let mut h = hyper::HeaderMap::new();
+        assert!(!header_accepts_gzip(&h));
+        h.insert("accept-encoding", hyper::header::HeaderValue::from_static("zstd, br"));
+        assert!(!header_accepts_gzip(&h));
+        h.append("accept-encoding", hyper::header::HeaderValue::from_static("gzip"));
+        assert!(header_accepts_gzip(&h));
+    }
+
+    #[test]
+    fn v3_batch_inspect_rewrite_and_synthesize_match_roblox_schema() {
+        let mut id_map = HashMap::new();
+        id_map.insert("12307734932".to_string(), AssetPayload::StripMesh);
+        let req_json = serde_json::json!({
+            "assets": [
+                {
+                    "requestId": "0",
+                    "asset": { "assetId": 12307734932 },
+                    "version": { "stable": {} }
+                },
+                {
+                    "requestId": "1",
+                    "asset": { "assetId": 99999999999u64 },
+                    "version": { "stable": {} }
+                }
+            ]
+        });
+        let (matches, by_idx, total) = inspect_batch_requests(&req_json, &id_map);
+        assert_eq!(total, 2);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(by_idx.len(), 1);
+
+        let mut resp_entry = serde_json::json!({
+            "requestId": "0",
+            "assetId": 12307734932u64,
+            "assetTypeId": 4,
+            "versionNumber": 1,
+            "location": "https://fts.rbxcdn.com/v2/sc6/46e6a02493d027a62cc5e9b8b387fe34"
+        });
+        rewrite_batch_entry(&mut resp_entry, "12307734932", false, AssetKind::Mesh, true);
+        assert_eq!(
+            resp_entry.get("location").and_then(|v| v.as_str()),
+            Some("https://assetdelivery.roblox.com/rivals-override/12307734932")
+        );
+        assert!(resp_entry.get("locations").is_none());
+        assert_eq!(resp_entry.get("versionNumber").and_then(|v| v.as_u64()), Some(1));
+
+        let synth = synthesize_batch_response(&matches, true).unwrap();
+        let parsed: Value = serde_json::from_slice(&synth).unwrap();
+        let assets = parsed.get("assets").and_then(|v| v.as_array()).unwrap();
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].get("assetId").and_then(|v| v.as_u64()), Some(12307734932));
+        assert_eq!(assets[0].get("assetTypeId").and_then(|v| v.as_u64()), Some(4));
+        assert_eq!(assets[0].get("versionNumber").and_then(|v| v.as_u64()), Some(1));
+    }
 }

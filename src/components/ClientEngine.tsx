@@ -22,6 +22,7 @@ import { rgbaToPngDataUrl, uint8ArrayToBase64 } from '../utils/canvasHelpers';
 import {
   applyOverridesToRoblox,
   flushAudioCacheResync,
+  formatProxyListenerSummary,
   isTauriDesktop,
   restoreRobloxDefaults,
   scanHostRoblox,
@@ -66,20 +67,36 @@ export function ClientEngine({
   const [actionFeedback, setActionFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const runningInTauri = isTauriDesktop();
 
-  const fetchHostStatus = async () => {
-    setLoadingStatus(true);
+  const fetchHostStatus = async (silent = false) => {
+    if (!silent) {
+      setLoadingStatus(true);
+    }
     try {
       setHostStatus(await scanHostRoblox());
     } catch {
       // Ignore transient probe errors
     } finally {
-      setLoadingStatus(false);
+      if (!silent) {
+        setLoadingStatus(false);
+      }
     }
   };
 
   useEffect(() => {
     fetchHostStatus();
   }, []);
+
+  useEffect(() => {
+    if (!runningInTauri || hostStatus?.proxyPort === 443) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      fetchHostStatus(true);
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [runningInTauri, hostStatus?.proxyPort]);
+
+  const proxySummary = formatProxyListenerSummary(hostStatus, runningInTauri);
 
   const skyActive = skybox.enabled && skybox.source !== 'none' && skybox.shaderId !== 'none';
   const texActive = activeTexture.enabled && activeTexture.id !== 'none';
@@ -172,10 +189,14 @@ export function ClientEngine({
             : '';
         const cacheSummary = `${data.cachePatchedEntries ?? 0} cache KTX2/asset entries patched (${data.watcherActive ? 'live watcher active' : 'static sync'}).${audioNote}`;
         const route = data.hostsActive
-          ? `Proxy active (Port ${data.proxyPort ?? 443})`
+          ? `Proxy active (${data.proxyBindIp || '127.0.0.1'}:${data.proxyPort ?? 443})`
           : `${data.proxyRulesLoaded ?? 0} proxy rules armed`;
         const restartNote = data.closedRoblox ? ' Closed running Roblox to apply shaders & cache — launch Roblox now.' : '';
-        const hintNote = data.hint ? ` ${data.hint}` : '';
+        const hintNote = data.hint
+          ? ` ${data.hint}`
+          : data.proxyPort !== 443 && data.proxyError
+            ? ` ${data.proxyError}`
+            : '';
         const needsAdminForSfx = Boolean(
           data.proxyRulesLoaded && data.proxyRulesLoaded > 0 && (data.proxyPort !== 443 || !data.hostsActive),
         );
@@ -206,7 +227,11 @@ export function ClientEngine({
         const needsAdminForSfx = Boolean(
           res.proxyRulesLoaded && res.proxyRulesLoaded > 0 && (res.proxyPort !== 443 || !res.hostsActive),
         );
-        const hintNote = res.hint ? ` ${res.hint}` : '';
+        const hintNote = res.hint
+          ? ` ${res.hint}`
+          : res.proxyPort !== 443 && res.proxyError
+            ? ` ${res.proxyError}`
+            : '';
         setActionFeedback({
           ok: !needsAdminForSfx,
           text: `Flushed ${res.evictedAudioEntries ?? 0} cached audio/manifest entry(s) and re-synced ${res.cachePatchedEntries ?? 0} cache item(s). ${
@@ -366,7 +391,7 @@ export function ClientEngine({
             </div>
             <button
               type="button"
-              onClick={fetchHostStatus}
+              onClick={() => fetchHostStatus(false)}
               disabled={loadingStatus}
               aria-label="Scan local Roblox client"
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E1E22] hover:bg-[#27272C] border border-white/[0.08] text-xs font-medium text-zinc-200 transition-colors cursor-pointer shrink-0"
@@ -388,11 +413,9 @@ export function ClientEngine({
               </div>
               <div className="font-mono font-medium mt-1">
                 {runningInTauri ? (
-                  hostStatus?.proxyPort === 443 ? (
-                    <span className="text-emerald-400">HTTPS Port 443</span>
-                  ) : (
-                    <span className="text-amber-300">Port Offline (Admin)</span>
-                  )
+                  <span className={proxySummary.online ? 'text-emerald-400' : 'text-amber-300'}>
+                    {proxySummary.label}
+                  </span>
                 ) : (
                   <span className="text-zinc-300">Desktop Only</span>
                 )}
@@ -430,12 +453,18 @@ export function ClientEngine({
             </div>
           </div>
 
+          {runningInTauri && proxySummary.detail && (
+            <div className="rounded-lg bg-amber-950/40 border border-amber-500/30 px-3 py-2 text-xs text-amber-200">
+              {proxySummary.detail}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-b border-white/[0.08] pb-3">
             <div>
               <div className="text-xs text-zinc-400">Runtime Mode</div>
               <div className="text-xs font-mono font-medium text-zinc-100 mt-1">
                 {runningInTauri
-                  ? `Flint.exe (Port ${hostStatus?.proxyPort || 443})`
+                  ? `Flint.exe (Port ${hostStatus?.proxyPort === 443 ? '443' : 'Offline'})`
                   : backgroundService.minimizeToTray
                     ? 'Tauri Desktop + Tray'
                     : 'Tauri Desktop Window'}

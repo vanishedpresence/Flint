@@ -96,25 +96,24 @@ if exist "profile\rivals_profile.json" (
   xcopy /E /I /Y "profile\*" "%LOCALAPPDATA%\Flint\profile\" >nul
 )
 
-echo [4/5] Compiling native Flint.exe ^(first build takes 2-5 mins^)...
-call cargo check --manifest-path "src-tauri\Cargo.toml" >> "%LOGFILE%" 2>&1
-if !errorlevel! neq 0 (
-  echo [!] Running full Rust check output...
-  call cargo check --manifest-path "src-tauri\Cargo.toml"
-  echo.
-  echo [ERROR] Rust compile check failed. See errors above ^(also logged to build.log^).
-  pause
-  exit /b 1
-)
+set /a "HALF_CORES=%NUMBER_OF_PROCESSORS%/2" 2>nul
+if not defined HALF_CORES set "HALF_CORES=2"
+if !HALF_CORES! lss 2 set "HALF_CORES=2"
+if !HALF_CORES! gtr 4 set "HALF_CORES=4"
+if not defined CARGO_BUILD_JOBS set "CARGO_BUILD_JOBS=!HALF_CORES!"
+if not defined RAYON_NUM_THREADS set "RAYON_NUM_THREADS=!HALF_CORES!"
 
-call npm run tauri:build
+echo [4/5] Compiling native Flint.exe ^(low-load mode: !CARGO_BUILD_JOBS! jobs, below-normal priority^)...
+start "" /wait /belownormal /b cmd /c "call npm run tauri:build"
 if !errorlevel! neq 0 (
   echo [!] Tauri CLI build returned an error; checking direct Cargo release build...
   if exist "src-tauri\target\release\flint.exe" del /f /q "src-tauri\target\release\flint.exe" >nul 2>&1
-  call cargo build --release --manifest-path "src-tauri\Cargo.toml"
+  start "" /wait /belownormal /b cmd /c "cargo build --release --manifest-path src-tauri\Cargo.toml"
   if !errorlevel! neq 0 (
+    echo [!] Capturing compiler diagnostics to build.log...
+    call cargo check --manifest-path "src-tauri\Cargo.toml" >> "%LOGFILE%" 2>&1
     echo.
-    echo [ERROR] Native Rust build failed!
+    echo [ERROR] Native Rust build failed! See build.log for details.
     echo Ensure Microsoft C++ Build Tools ^(Desktop development with C++^) and WebView2 are installed:
     echo https://visualstudio.microsoft.com/visual-cpp-build-tools/
     pause

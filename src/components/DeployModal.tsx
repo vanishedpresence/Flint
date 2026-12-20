@@ -80,11 +80,15 @@ export function DeployModal({
         const route = data.watcherActive
           ? 'Live cache watcher + in-engine D3D11 shaders active'
           : data.hostsActive
-            ? 'Hosts proxy active (443)'
+            ? `Hosts proxy active (${data.proxyBindIp || '127.0.0.1'}:443)`
             : 'FFlags & cache synced';
         const shaderWarn = data.shaderError ? ` (Shader warning: ${data.shaderError})` : '';
         const restartNote = data.closedRoblox ? ' Closed running Roblox — launch Roblox now.' : ' Launch or rejoin Roblox now.';
-        const hintNote = data.hint ? ` ${data.hint}` : '';
+        const hintNote = data.hint
+          ? ` ${data.hint}`
+          : data.proxyPort !== 443 && data.proxyError
+            ? ` ${data.proxyError}`
+            : '';
         setStatusMessage(`Applied (${parts.join(', ')}). ${route}${shaderWarn}.${restartNote}${hintNote}`);
       }
     } catch {

@@ -230,11 +230,15 @@ pub fn restore_fflags(roblox_dir: &Path) -> usize {
     restored
 }
 
-fn cacert_candidates(root: &Path) -> [PathBuf; 3] {
+fn cacert_candidates(root: &Path) -> [PathBuf; 4] {
     [
         root.join("ssl").join("cacert.pem"),
         root.join("content").join("ssl").join("cacert.pem"),
         root.join("ExtraContent").join("ssl").join("cacert.pem"),
+        root.join("PlatformContent")
+            .join("pc")
+            .join("ssl")
+            .join("cacert.pem"),
     ]
 }
 
@@ -696,10 +700,33 @@ pub fn sync_live_fflag_cache(
         .unwrap_or(false)
 }
 
+pub fn is_hosts_redirect_active_for_ip(ip: &str) -> bool {
+    let ip_safe = ip
+        .trim()
+        .parse::<std::net::Ipv4Addr>()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| "127.0.0.1".to_string());
+    if let Ok(content) = fs::read_to_string(hosts_file_path()) {
+        return content.contains(HOSTS_START_MARKER)
+            && content.contains(&format!("{ip_safe} assetdelivery.roblox.com"))
+            && !content.contains("contentdelivery.roblox.com")
+            && !content.contains("fts.rbxcdn.com")
+            && !content.contains("clientsettingscdn.roblox.com")
+            && !content.contains("clientsettings.roblox.com")
+            && !content.contains("gamejoin.roblox.com");
+    }
+    false
+}
+
 pub fn is_hosts_redirect_active() -> bool {
     if let Ok(content) = fs::read_to_string(hosts_file_path()) {
         return content.contains(HOSTS_START_MARKER)
-            && content.contains("assetdelivery.roblox.com");
+            && content.contains("assetdelivery.roblox.com")
+            && !content.contains("contentdelivery.roblox.com")
+            && !content.contains("fts.rbxcdn.com")
+            && !content.contains("clientsettingscdn.roblox.com")
+            && !content.contains("clientsettings.roblox.com")
+            && !content.contains("gamejoin.roblox.com");
     }
     false
 }
@@ -716,32 +743,33 @@ fn flush_windows_dns() {
 }
 
 pub fn enable_hosts_redirect() -> bool {
+    enable_hosts_redirect_for_ip("127.0.0.1")
+}
+
+pub fn enable_hosts_redirect_for_ip(ip: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         use std::process::Command;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+        let ip_safe = ip
+            .trim()
+            .parse::<std::net::Ipv4Addr>()
+            .map(|a| a.to_string())
+            .unwrap_or_else(|_| "127.0.0.1".to_string());
+
         // Only redirect asset delivery CDN endpoints — NEVER clientsettingscdn,
         // clientsettings, or gamejoin (which trigger "Couldn't apply critical settings").
-        if is_hosts_redirect_active() {
-            if let Ok(content) = fs::read_to_string(hosts_file_path()) {
-                let has_required = content.contains("contentdelivery.roblox.com")
-                    && content.contains("fts.rbxcdn.com");
-                let has_legacy_blocked = content.contains("clientsettingscdn.roblox.com")
-                    || content.contains("clientsettings.roblox.com")
-                    || content.contains("gamejoin.roblox.com");
-                if has_required && !has_legacy_blocked {
-                    return true;
-                }
-            }
+        if is_hosts_redirect_active_for_ip(&ip_safe) {
+            return true;
         }
 
         let path = hosts_file_path();
         let existing = fs::read_to_string(&path).unwrap_or_default();
         let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
         let next = format!(
-            "{}\r\n{}\r\n127.0.0.1 assetdelivery.roblox.com\r\n127.0.0.1 contentdelivery.roblox.com\r\n127.0.0.1 fts.rbxcdn.com\r\n{}\r\n",
+            "{}\r\n{}\r\n{ip_safe} assetdelivery.roblox.com\r\n{}\r\n",
             cleaned.trim_end(),
             HOSTS_START_MARKER,
             HOSTS_END_MARKER
@@ -749,29 +777,29 @@ pub fn enable_hosts_redirect() -> bool {
 
         if fs::write(&path, &next).is_ok() {
             flush_windows_dns();
-            info!("Updated Windows hosts file directly for local Roblox asset proxy.");
+            info!("Updated Windows hosts file directly for local Roblox asset proxy ({}).", ip_safe);
             return true;
         }
 
         let temp_script = flint_data_dir().join("apply_hosts.ps1");
-        let ps_body = r#"$h = "$env:SystemRoot\System32\drivers\etc\hosts"
+        let ps_body = format!(
+            r#"$h = "$env:SystemRoot\System32\drivers\etc\hosts"
 $lines = Get-Content -Path $h -ErrorAction SilentlyContinue
 $out = @()
 $skip = $false
-foreach ($line in $lines) {
+foreach ($line in $lines) {{
   $t = $line.Trim()
-  if ($t -eq '# FLINT-START') { $skip = $true; continue }
-  if ($t -eq '# FLINT-END') { $skip = $false; continue }
-  if (-not $skip) { $out += $line }
-}
+  if ($t -eq '# FLINT-START') {{ $skip = $true; continue }}
+  if ($t -eq '# FLINT-END') {{ $skip = $false; continue }}
+  if (-not $skip) {{ $out += $line }}
+}}
 $out += '# FLINT-START'
-$out += '127.0.0.1 assetdelivery.roblox.com'
-$out += '127.0.0.1 contentdelivery.roblox.com'
-$out += '127.0.0.1 fts.rbxcdn.com'
+$out += '{ip_safe} assetdelivery.roblox.com'
 $out += '# FLINT-END'
 Set-Content -Path $h -Value $out -Encoding Ascii
 ipconfig /flushdns | Out-Null
-"#;
+"#
+        );
         let _ = fs::create_dir_all(flint_data_dir());
         if fs::write(&temp_script, ps_body).is_ok() {
             let arg_list = format!(
@@ -785,10 +813,11 @@ ipconfig /flushdns | Out-Null
             let _ = fs::remove_file(&temp_script);
         }
         flush_windows_dns();
-        return is_hosts_redirect_active();
+        return is_hosts_redirect_active_for_ip(&ip_safe);
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = ip;
         false
     }
 }
@@ -796,13 +825,12 @@ ipconfig /flushdns | Out-Null
 pub fn disable_hosts_redirect_direct_only() {
     #[cfg(target_os = "windows")]
     {
-        if !is_hosts_redirect_active() {
-            return;
-        }
         let path = hosts_file_path();
         if let Ok(existing) = fs::read_to_string(&path) {
-            let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
-            let _ = fs::write(&path, cleaned);
+            if existing.contains(HOSTS_START_MARKER) {
+                let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
+                let _ = fs::write(&path, cleaned);
+            }
         }
     }
 }
@@ -814,16 +842,18 @@ pub fn disable_hosts_redirect() {
         use std::process::Command;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-        if !is_hosts_redirect_active() {
-            return;
-        }
         let path = hosts_file_path();
         if let Ok(existing) = fs::read_to_string(&path) {
+            if !existing.contains(HOSTS_START_MARKER) {
+                return;
+            }
             let cleaned = strip_marker_block(&existing, HOSTS_START_MARKER, HOSTS_END_MARKER);
             if fs::write(&path, cleaned).is_ok() {
                 flush_windows_dns();
                 return;
             }
+        } else {
+            return;
         }
 
         let temp_script = flint_data_dir().join("clear_hosts.ps1");

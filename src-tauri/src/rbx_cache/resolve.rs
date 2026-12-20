@@ -19,6 +19,14 @@ const KTX2_FIRST: &str = "W3siZm9ybWF0Ijoia3R4MiIsIm1ham9yVmVyc2lvbiI6IjgiLCJmaW
 const LIMIT: u64 = 128 << 20;
 const WORKERS: usize = 6;
 const RIVALS_DEFAULT_PLACE_ID: u64 = 17625359962;
+const IDMAP_SCHEMA_VERSION: u32 = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetMediaKind {
+    Image,
+    Audio,
+    Mesh,
+}
 
 static PLACE: Mutex<Option<u64>> = Mutex::new(None);
 static DOH_CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
@@ -32,6 +40,8 @@ pub fn set_place(place: Option<u64>) {
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct IdMap {
     #[serde(default)]
+    pub version: u32,
+    #[serde(default)]
     pub assets: BTreeMap<String, Vec<Fingerprint>>,
 }
 
@@ -44,12 +54,24 @@ impl IdMap {
         let mut map: Self = match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text)
                 .with_context(|| format!("reading {}", path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self {
+                version: IDMAP_SCHEMA_VERSION,
+                assets: BTreeMap::new(),
+            },
             Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
         };
+        let needs_reset = map.version < IDMAP_SCHEMA_VERSION;
+        if needs_reset {
+            // Purge stale/poisoned fingerprints created before strict URL/mesh guards.
+            map.assets.clear();
+            map.version = IDMAP_SCHEMA_VERSION;
+        }
         // Purge any previously poisoned empty lists (e.g. creator-private audio that returned 403 earlier)
         map.assets.retain(|_, v| !v.is_empty());
         map.seed_builtin();
+        if needs_reset {
+            let _ = map.save(path);
+        }
         Ok(map)
     }
 
@@ -84,6 +106,18 @@ impl IdMap {
                     ("2c2f8fa77e03cd301dac01fb461ec610", 155, None),
                     ("239685903ef30b876ec422ebcf5b9087", 1119, Some("df39dce38499b13b0773255eda0eee0f")),
                 ],
+            ),
+            // RIVALS First-Person Arm / Fist Meshes (12307734932, 12307583853)
+            (
+                12307734932,
+                &[
+                    ("36a43104124049d68586aaa998f04750", 3753, None),
+                    ("46e6a02493d027a62cc5e9b8b387fe34", 916, None),
+                ],
+            ),
+            (
+                12307583853,
+                &[("36a43104124049d68586aaa998f04750", 3753, None)],
             ),
             // RIVALS Default Skybox (Battleground, Default, Docks, Iceberg, Village)
             (
@@ -257,10 +291,15 @@ impl IdMap {
 fn resolve_doh_blocking(client: &reqwest::blocking::Client, host: &str) -> Vec<SocketAddr> {
     let urls = [
         format!("https://1.1.1.1/dns-query?name={host}&type=A"),
+        format!("https://1.0.0.1/dns-query?name={host}&type=A"),
+        format!("https://8.8.8.8/resolve?name={host}&type=A"),
         format!("https://dns.google/resolve?name={host}&type=A"),
     ];
     for url in urls {
         if let Ok(resp) = client.get(&url).header("Accept", "application/dns-json").send() {
+            if !resp.status().is_success() {
+                continue;
+            }
             if let Ok(json) = serde_json::from_reader::<_, Value>(resp) {
                 let mut addrs = Vec::new();
                 if let Some(arr) = json.get("Answer").and_then(|v| v.as_array()) {
@@ -315,7 +354,7 @@ pub enum Fetched {
     Gone,
 }
 
-fn fetch_via_batch(id: u64, place: u64) -> Option<Vec<u8>> {
+fn fetch_via_batch(id: u64, place: u64, allow_mesh: bool) -> Option<Vec<u8>> {
     let payload = serde_json::json!([{
         "requestId": id.to_string(),
         "assetId": id,
@@ -347,13 +386,25 @@ fn fetch_via_batch(id: u64, place: u64) -> Option<Vec<u8>> {
     if !cdn_resp.status().is_success() {
         return None;
     }
+    let asset_type = cdn_resp
+        .headers()
+        .get("roblox-assettypeid")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u32>().ok());
     let mut reader = cdn_resp.take(LIMIT + 1);
     let mut body = Vec::new();
     reader.read_to_end(&mut body).ok()?;
     if body.is_empty() || body.len() as u64 > LIMIT {
         return None;
     }
-    Some(body)
+    if allow_mesh
+        && !asset_type.is_some_and(|t| !matches!(t, 4 | 40))
+        && (matches!(asset_type, Some(4 | 40))
+            || matches!(integrity::body_verdict(&body), integrity::Verdict::Mesh))
+    {
+        return Some(body);
+    }
+    integrity::clear_download(asset_type, body).ok()
 }
 
 pub fn fetch(id: u64, ktx2: bool) -> Result<Fetched> {
@@ -380,7 +431,7 @@ pub fn fetch_for_cache(id: u64, ktx2: bool, allow_mesh: bool) -> Result<Fetched>
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
         if !ktx2 {
-            if let Some(body) = fetch_via_batch(id, place) {
+            if let Some(body) = fetch_via_batch(id, place, allow_mesh) {
                 return Ok(Fetched::Body(body));
             }
         }
@@ -437,7 +488,10 @@ pub(crate) fn url_matches_asset_id(url: &str, id: u64) -> bool {
             let rest = &normalized[pos + prefix.len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if digits == needle {
-                return true;
+                let after = &rest[digits.len()..];
+                if after.is_empty() || matches!(after.as_bytes()[0], b'/' | b'?' | b'&' | b'#') {
+                    return true;
+                }
             }
         }
     }
@@ -448,8 +502,8 @@ pub(crate) fn url_matches_asset_id(url: &str, id: u64) -> bool {
                 None => continue,
             };
             if k.eq_ignore_ascii_case("id") || k.eq_ignore_ascii_case("assetid") {
-                let digits: String = v.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if digits == needle {
+                let v_clean = v.split('#').next().unwrap_or(v);
+                if v_clean == needle {
                     return true;
                 }
             }
@@ -460,6 +514,44 @@ pub(crate) fn url_matches_asset_id(url: &str, id: u64) -> bool {
 
 fn strip_scheme(url: &str) -> &str {
     url.split_once("://").map(|(_, rest)| rest).unwrap_or(url)
+}
+
+fn cdn_base_key(no_scheme: &str) -> Option<&str> {
+    let (base, query) = no_scheme.split_once('?')?;
+    let lower_query = query.to_ascii_lowercase();
+    for identifying_param in [
+        "id=",
+        "assetid=",
+        "hash=",
+        "contenthash=",
+        "assetversionid=",
+        "key=",
+        "md5=",
+        "sha256=",
+    ] {
+        if lower_query.contains(identifying_param) {
+            return None;
+        }
+    }
+    let trimmed = base.trim_end_matches('/');
+    let lower_base = trimmed.to_ascii_lowercase();
+    if lower_base.ends_with("/asset")
+        || lower_base.ends_with("/assetid")
+        || lower_base.ends_with("/assets")
+        || lower_base.ends_with("/content")
+        || lower_base.ends_with("/batch")
+    {
+        return None;
+    }
+    let last_seg = trimmed.rsplit('/').next().unwrap_or("");
+    if last_seg.len() < 24
+        || !last_seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    Some(base)
 }
 
 fn extract_location_header(headers: &str) -> Option<String> {
@@ -476,7 +568,7 @@ fn extract_location_header(headers: &str) -> Option<String> {
     None
 }
 
-fn extract_roblox_asset_id_header(headers: &str) -> Option<u64> {
+pub(crate) fn extract_roblox_asset_id_header(headers: &str) -> Option<u64> {
     for line in headers.lines() {
         if let Some((name, val)) = line.split_once(':') {
             let key = name.trim();
@@ -495,6 +587,25 @@ fn extract_roblox_asset_id_header(headers: &str) -> Option<u64> {
     None
 }
 
+fn extract_numeric_id_value(v: &Value) -> Option<String> {
+    if let Some(n) = v.as_u64() {
+        if n > 0 {
+            return Some(n.to_string());
+        }
+        return None;
+    }
+    let s = v.as_str()?.trim();
+    let clean = s
+        .strip_prefix("rbxassetid://")
+        .unwrap_or(s)
+        .trim();
+    if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_digit()) {
+        Some(clean.to_string())
+    } else {
+        None
+    }
+}
+
 fn collect_batch_entry_locations(val: &Value, batch_locations: &mut HashMap<String, Vec<String>>) {
     let items_opt = if let Some(arr) = val.as_array() {
         Some(arr)
@@ -509,19 +620,29 @@ fn collect_batch_entry_locations(val: &Value, batch_locations: &mut HashMap<Stri
 
     for entry in items {
         let mut candidate_ids: Vec<String> = Vec::new();
-        for key in ["assetId", "id", "targetId", "requestId"] {
-            if let Some(v) = entry.get(key) {
-                if let Some(n) = v.as_u64() {
-                    candidate_ids.push(n.to_string());
-                } else if let Some(s) = v.as_str() {
-                    let clean = s
-                        .trim()
-                        .strip_prefix("rbxassetid://")
-                        .unwrap_or(s.trim());
-                    if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_digit()) {
-                        candidate_ids.push(clean.to_string());
+        for key in ["assetId", "id", "targetId"] {
+            if let Some(cid) = entry.get(key).and_then(extract_numeric_id_value) {
+                if !candidate_ids.contains(&cid) {
+                    candidate_ids.push(cid);
+                }
+            }
+        }
+        if let Some(nested) = entry.get("asset") {
+            for key in ["assetId", "id"] {
+                if let Some(cid) = nested.get(key).and_then(extract_numeric_id_value) {
+                    if !candidate_ids.contains(&cid) {
+                        candidate_ids.push(cid);
                     }
                 }
+            }
+        }
+        if candidate_ids.is_empty() {
+            if let Some(cid) = entry
+                .get("requestId")
+                .and_then(extract_numeric_id_value)
+                .filter(|s| s.parse::<u64>().is_ok_and(|n| n >= 100_000))
+            {
+                candidate_ids.push(cid);
             }
         }
         if candidate_ids.is_empty() {
@@ -601,35 +722,36 @@ fn collect_single_locator_json(url: &str, val: &Value, batch_locations: &mut Has
     }
 
     let mut matched_id: Option<String> = None;
-    for key in ["assetId", "id", "targetId", "requestId"] {
-        if let Some(v) = obj.get(key) {
-            if let Some(n) = v.as_u64() {
-                matched_id = Some(n.to_string());
-                break;
-            } else if let Some(s) = v.as_str() {
-                let clean = s.trim();
-                if !clean.is_empty() && clean.chars().all(|c| c.is_ascii_digit()) {
-                    matched_id = Some(clean.to_string());
-                    break;
-                }
-            }
+    for key in ["assetId", "id", "targetId"] {
+        if let Some(cid) = obj.get(key).and_then(extract_numeric_id_value) {
+            matched_id = Some(cid);
+            break;
         }
+    }
+    if matched_id.is_none() {
+        matched_id = obj
+            .get("requestId")
+            .and_then(extract_numeric_id_value)
+            .filter(|s| s.parse::<u64>().is_ok_and(|n| n >= 100_000));
     }
     if matched_id.is_none() {
         let lower = url.to_ascii_lowercase();
         if let Some(pos) = lower.find("/assetid/") {
             let rest = &url[pos + "/assetid/".len()..];
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if !digits.is_empty() {
+            let after = &rest[digits.len()..];
+            if !digits.is_empty()
+                && (after.is_empty() || matches!(after.as_bytes()[0], b'/' | b'?' | b'&' | b'#'))
+            {
                 matched_id = Some(digits);
             }
         } else if let Some((_, query)) = url.split_once('?') {
             for pair in query.split('&') {
                 if let Some((k, v)) = pair.split_once('=') {
                     if k.eq_ignore_ascii_case("id") || k.eq_ignore_ascii_case("assetid") {
-                        let digits: String = v.chars().take_while(|c| c.is_ascii_digit()).collect();
-                        if !digits.is_empty() {
-                            matched_id = Some(digits);
+                        let v_clean = v.split('#').next().unwrap_or(v);
+                        if !v_clean.is_empty() && v_clean.chars().all(|c| c.is_ascii_digit()) {
+                            matched_id = Some(v_clean.to_string());
                             break;
                         }
                     }
@@ -650,6 +772,7 @@ fn collect_single_locator_json(url: &str, val: &Value, batch_locations: &mut Has
 fn match_location_urls(
     loc: &str,
     by_url: &HashMap<String, Vec<usize>>,
+    by_no_scheme: &HashMap<String, Vec<usize>>,
     by_no_scheme_base: &HashMap<String, Vec<usize>>,
     out: &mut Vec<usize>,
 ) {
@@ -658,9 +781,135 @@ fn match_location_urls(
         return;
     }
     let clean = strip_scheme(loc);
-    let base = clean.split_once('?').map(|(b, _)| b).unwrap_or(clean);
-    if let Some(target_idxs) = by_no_scheme_base.get(base) {
+    if let Some(target_idxs) = by_no_scheme.get(clean) {
         out.extend(target_idxs.iter().copied());
+        return;
+    }
+    if let Some(base) = cdn_base_key(clean) {
+        if let Some(target_idxs) = by_no_scheme_base.get(base) {
+            out.extend(target_idxs.iter().copied());
+        }
+    }
+}
+
+/// Read-only lookup: extracts exact CDN `location` URLs belonging ONLY to `target_ids`
+/// from cached JSON locators (`/assets/batch`, `/v2/asset`, `/assetid/`, `category == 29`).
+/// Shared locator rows themselves are never deleted.
+pub(crate) fn collect_target_locator_urls(
+    store: &Store,
+    entries: &[Entry],
+    target_ids: &[u64],
+) -> Vec<String> {
+    if target_ids.is_empty() || entries.is_empty() {
+        return Vec::new();
+    }
+    let mut batch_locations: HashMap<String, Vec<String>> = HashMap::new();
+    for e in entries {
+        let url_l = e.url.to_ascii_lowercase();
+        let is_locator = url_l.contains("/assets/batch")
+            || url_l.contains("/v2/asset")
+            || url_l.contains("/assetid/")
+            || e.category == 29
+            || e.kind == "asset-map"
+            || e.kind == "json";
+        if is_locator && e.kind != "redirect" {
+            if let Ok(raw_body) = store.read_body(&e.id) {
+                let body = decompress_cached_body(&raw_body);
+                if let Ok(val) = serde_json::from_slice::<Value>(&body) {
+                    collect_batch_entry_locations(&val, &mut batch_locations);
+                    collect_single_locator_json(&e.url, &val, &mut batch_locations);
+                }
+            }
+        }
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    for &id in target_ids {
+        if let Some(locs) = batch_locations.get(&id.to_string()) {
+            for loc in locs {
+                if !loc.contains("/rivals-override/") && !out.iter().any(|x| x == loc) {
+                    out.push(loc.clone());
+                }
+            }
+        }
+        for e in entries {
+            if (e.kind == "redirect" || (300..400).contains(&e.status))
+                && url_matches_asset_id(&e.url, id)
+            {
+                if let Ok((_, Some(hdr))) = store.read_parsed(&e.id) {
+                    if let Some(location) = extract_location_header(&hdr.headers) {
+                        if !location.contains("/rivals-override/")
+                            && !out.iter().any(|x| x == &location)
+                        {
+                            out.push(location);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn url_matches_any_location(entry_url: &str, locations: &[String]) -> bool {
+    if entry_url.is_empty() || locations.is_empty() {
+        return false;
+    }
+    let entry_no_scheme = strip_scheme(entry_url);
+    let entry_base = cdn_base_key(entry_no_scheme);
+    for loc in locations {
+        if entry_url == loc {
+            return true;
+        }
+        let loc_no_scheme = strip_scheme(loc);
+        if entry_no_scheme == loc_no_scheme {
+            return true;
+        }
+        if let (Some(eb), Some(lb)) = (entry_base, cdn_base_key(loc_no_scheme)) {
+            if eb == lb {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn entry_compatible_for_id(entry: &Entry, body: &[u8], media_kind: TargetMediaKind) -> bool {
+    if body.is_empty() {
+        return false;
+    }
+    if body == crate::proxy::degenerate_filemesh_v2_bytes().as_slice()
+        || body == crate::proxy::silent_wav_bytes().as_slice()
+    {
+        return false;
+    }
+    let verdict = integrity::body_verdict(body);
+    let sniffed = format::sniff(body);
+    match media_kind {
+        TargetMediaKind::Mesh => {
+            if entry.asset_type.is_some_and(|t| !matches!(t, 4 | 40)) {
+                return false;
+            }
+            matches!(verdict, integrity::Verdict::Mesh)
+        }
+        TargetMediaKind::Audio => {
+            if entry.asset_type.is_some_and(|t| t != 3) {
+                return false;
+            }
+            if verdict.refused() {
+                return false;
+            }
+            format::is_audio(sniffed) || format::is_audio(entry.kind)
+        }
+        TargetMediaKind::Image => {
+            if entry.asset_type.is_some_and(|t| !matches!(t, 1 | 13)) {
+                return false;
+            }
+            if verdict.refused() {
+                return false;
+            }
+            format::is_image(sniffed) || format::is_image(entry.kind)
+        }
     }
 }
 
@@ -671,6 +920,7 @@ fn resolve_from_local_cache(
     entries: &[Entry],
     idmap: &mut IdMap,
     ids: &[u64],
+    target_kinds: &HashMap<u64, TargetMediaKind>,
 ) -> bool {
     if ids.is_empty() || entries.is_empty() {
         return false;
@@ -678,6 +928,7 @@ fn resolve_from_local_cache(
 
     let wanted_ids: HashSet<u64> = ids.iter().copied().collect();
     let mut by_url: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut by_no_scheme: HashMap<String, Vec<usize>> = HashMap::new();
     let mut by_no_scheme_base: HashMap<String, Vec<usize>> = HashMap::new();
     let mut by_header_id: HashMap<u64, Vec<usize>> = HashMap::new();
     let mut redirects: Vec<usize> = Vec::new();
@@ -713,11 +964,16 @@ fn resolve_from_local_cache(
         {
             by_url.entry(e.url.clone()).or_default().push(i);
             let clean = strip_scheme(&e.url);
-            let base = clean.split_once('?').map(|(b, _)| b).unwrap_or(clean);
-            by_no_scheme_base
-                .entry(base.to_string())
+            by_no_scheme
+                .entry(clean.to_string())
                 .or_default()
                 .push(i);
+            if let Some(base) = cdn_base_key(clean) {
+                by_no_scheme_base
+                    .entry(base.to_string())
+                    .or_default()
+                    .push(i);
+            }
 
             // Check Roblox-AssetId response header only if URL isn't already a locator
             if !url_matches_any_known(&e.url, &wanted_ids) && (format::is_audio(e.kind) || e.kind == "mesh" || e.asset_type.is_some()) {
@@ -755,7 +1011,13 @@ fn resolve_from_local_cache(
             }
             if let Ok((_, Some(hdr))) = store.read_parsed(&entries[r_idx].id) {
                 if let Some(location) = extract_location_header(&hdr.headers) {
-                    match_location_urls(&location, &by_url, &by_no_scheme_base, &mut matched_indices);
+                    match_location_urls(
+                        &location,
+                        &by_url,
+                        &by_no_scheme,
+                        &by_no_scheme_base,
+                        &mut matched_indices,
+                    );
                 }
             }
         }
@@ -763,20 +1025,35 @@ fn resolve_from_local_cache(
         // 3. Follow cached `/assets/batch` and category-29 JSON mappings (`assetId`/`requestId` -> CDN `location` URLs)
         if let Some(locs) = batch_locations.get(&id.to_string()) {
             for loc in locs {
-                match_location_urls(loc, &by_url, &by_no_scheme_base, &mut matched_indices);
+                match_location_urls(
+                    loc,
+                    &by_url,
+                    &by_no_scheme,
+                    &by_no_scheme_base,
+                    &mut matched_indices,
+                );
             }
         }
 
         matched_indices.sort_unstable();
         matched_indices.dedup();
+        let media_kind = target_kinds
+            .get(&id)
+            .copied()
+            .unwrap_or(TargetMediaKind::Image);
         for idx in matched_indices {
             if let Ok(body) = store.read_body(&entries[idx].id) {
-                if !body.is_empty() {
-                    let mut fp = Fingerprint::of(&body);
-                    fp.texture = texture::hash_of(store, &entries[idx]);
-                    if idmap.add(id, fp) {
-                        dirty = true;
-                    }
+                if !entry_compatible_for_id(&entries[idx], &body, media_kind) {
+                    continue;
+                }
+                let mut fp = Fingerprint::of(&body);
+                fp.texture = if media_kind == TargetMediaKind::Image {
+                    texture::hash_of(store, &entries[idx])
+                } else {
+                    None
+                };
+                if idmap.add(id, fp) {
+                    dirty = true;
                 }
             }
         }
@@ -884,8 +1161,8 @@ fn parallel<T: Sync, R: Send>(items: &[T], job: impl Fn(&T) -> R + Sync) -> Vec<
 /// Identifies unknown asset IDs locally from `rbx-storage.db` and remotely via AssetDelivery (DoH-pinned),
 /// updating `idmap` without poisoning unresolved IDs. Returns `true` if `idmap` changed.
 pub fn identify(store: &Store, entries: &[Entry], idmap: &mut IdMap, ids: &[u64]) -> bool {
-    let empty_meshes = HashSet::new();
-    identify_with_mesh_targets(store, entries, idmap, ids, &empty_meshes)
+    let empty_kinds = HashMap::new();
+    identify_with_targets(store, entries, idmap, ids, &empty_kinds)
 }
 
 pub fn identify_with_mesh_targets(
@@ -895,15 +1172,35 @@ pub fn identify_with_mesh_targets(
     ids: &[u64],
     mesh_ids: &HashSet<u64>,
 ) -> bool {
+    let target_kinds: HashMap<u64, TargetMediaKind> = mesh_ids
+        .iter()
+        .map(|&id| (id, TargetMediaKind::Mesh))
+        .collect();
+    identify_with_targets(store, entries, idmap, ids, &target_kinds)
+}
+
+pub fn identify_with_targets(
+    store: &Store,
+    entries: &[Entry],
+    idmap: &mut IdMap,
+    ids: &[u64],
+    target_kinds: &HashMap<u64, TargetMediaKind>,
+) -> bool {
     let mut cache = Cache::new(store, entries);
     let mut unknown = Vec::new();
     let mut dirty = false;
     for &id in ids {
         let prints = idmap.assets.get(&id.to_string()).cloned().unwrap_or_default();
-        for fp in &prints {
-            if let Some(completed) = cache.completed(fp) {
-                if idmap.add(id, completed) {
-                    dirty = true;
+        let media_kind = target_kinds
+            .get(&id)
+            .copied()
+            .unwrap_or(TargetMediaKind::Image);
+        if media_kind == TargetMediaKind::Image {
+            for fp in &prints {
+                if let Some(completed) = cache.completed(fp) {
+                    if idmap.add(id, completed) {
+                        dirty = true;
+                    }
                 }
             }
         }
@@ -916,7 +1213,7 @@ pub fn identify_with_mesh_targets(
     }
 
     // Step 1: Resolve from local rbx-storage.db headers/redirects first (succeeds for private game audio!).
-    if resolve_from_local_cache(store, entries, idmap, &unknown) {
+    if resolve_from_local_cache(store, entries, idmap, &unknown, target_kinds) {
         dirty = true;
     }
 
@@ -935,14 +1232,39 @@ pub fn identify_with_mesh_targets(
 
     // Step 2: Query public AssetDelivery (direct + batch fallback) for remaining IDs.
     let fetched = parallel(&still_unknown, |&id| {
-        (id, fetch_for_cache(id, false, mesh_ids.contains(&id)))
+        let is_mesh = target_kinds
+            .get(&id)
+            .copied()
+            .unwrap_or(TargetMediaKind::Image)
+            == TargetMediaKind::Mesh;
+        (id, fetch_for_cache(id, false, is_mesh))
     });
     let mut images = Vec::new();
     for (id, result) in fetched {
         if let Ok(Fetched::Body(body)) = result {
-            let fp = Fingerprint::of(&body);
+            if body.is_empty() {
+                continue;
+            }
+            let media_kind = target_kinds
+                .get(&id)
+                .copied()
+                .unwrap_or(TargetMediaKind::Image);
+            let verdict = integrity::body_verdict(&body);
+            let sniffed = format::sniff(&body);
+            let compatible = match media_kind {
+                TargetMediaKind::Mesh => matches!(verdict, integrity::Verdict::Mesh),
+                TargetMediaKind::Audio => !verdict.refused() && format::is_audio(sniffed),
+                TargetMediaKind::Image => !verdict.refused() && format::is_image(sniffed),
+            };
+            if !compatible {
+                continue;
+            }
+            let mut fp = Fingerprint::of(&body);
+            if media_kind != TargetMediaKind::Image {
+                fp.texture = None;
+            }
             let cached = cache.holds(&fp);
-            if !cached && format::is_image(format::sniff(&body)) {
+            if media_kind == TargetMediaKind::Image && !cached && format::is_image(sniffed) {
                 images.push((id, fp));
             } else if idmap.add(id, fp) {
                 dirty = true;
@@ -955,6 +1277,14 @@ pub fn identify_with_mesh_targets(
     }) {
         match result {
             Ok(Fetched::Body(body)) => {
+                if integrity::body_verdict(&body).refused()
+                    || !format::is_image(format::sniff(&body))
+                {
+                    if idmap.add(id, original) {
+                        dirty = true;
+                    }
+                    continue;
+                }
                 let pack = Fingerprint::of(&body);
                 if idmap.add(id, original) {
                     dirty = true;
@@ -979,6 +1309,7 @@ pub fn resolve_written_locally(
     written: &[Entry],
     idmap: &mut IdMap,
     ids: &[u64],
+    target_kinds: &HashMap<u64, TargetMediaKind>,
 ) -> bool {
     let missing: Vec<u64> = ids
         .iter()
@@ -993,5 +1324,105 @@ pub fn resolve_written_locally(
     if missing.is_empty() || written.is_empty() {
         return false;
     }
-    resolve_from_local_cache(store, written, idmap, &missing)
+    resolve_from_local_cache(store, written, idmap, &missing, target_kinds)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdn_base_key_rejects_contentdelivery_and_query_hash_urls() {
+        assert_eq!(
+            cdn_base_key("contentdelivery.roblox.com/v1/content?hash=abc123def456"),
+            None
+        );
+        assert_eq!(
+            cdn_base_key("contentdelivery.roblox.com/v1/content?contentHash=abc123def456"),
+            None
+        );
+        assert_eq!(
+            cdn_base_key("assetdelivery.roblox.com/v1/asset/?id=12307734932"),
+            None
+        );
+        assert_eq!(
+            cdn_base_key("fts.rbxcdn.com/v2/sc0/1439b50bf4bcb5db340eab8693349d9a?expiry=123&sig=abc"),
+            Some("fts.rbxcdn.com/v2/sc0/1439b50bf4bcb5db340eab8693349d9a")
+        );
+    }
+
+    #[test]
+    fn entry_compatible_for_id_isolates_media_kinds() {
+        let base_entry = Entry {
+            id: [0u8; 16],
+            id_hex: String::new(),
+            size: 16,
+            hits: 0,
+            atime: 0,
+            category: 0,
+            ttl: 0,
+            inline: true,
+            kind: "binary",
+            wrapped: true,
+            url: String::new(),
+            status: 200,
+            asset_type: None,
+            body_len: 16,
+        };
+        let png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+        let ogg_bytes = b"OggS\x00\x02\x00\x00";
+        let mesh_bytes = b"version 2.00\n\x0c\x00";
+        let model_bytes = br#"<roblox version="4"><Item class="Part"></Item></roblox>"#;
+
+        assert!(entry_compatible_for_id(
+            &Entry { kind: "png", asset_type: Some(1), ..base_entry.clone() },
+            png_bytes,
+            TargetMediaKind::Image
+        ));
+        assert!(!entry_compatible_for_id(
+            &Entry { kind: "ogg", asset_type: Some(3), ..base_entry.clone() },
+            ogg_bytes,
+            TargetMediaKind::Image
+        ));
+        assert!(entry_compatible_for_id(
+            &Entry { kind: "ogg", asset_type: Some(3), ..base_entry.clone() },
+            ogg_bytes,
+            TargetMediaKind::Audio
+        ));
+        assert!(!entry_compatible_for_id(
+            &Entry { kind: "png", asset_type: Some(1), ..base_entry.clone() },
+            png_bytes,
+            TargetMediaKind::Audio
+        ));
+        assert!(entry_compatible_for_id(
+            &Entry { kind: "mesh", asset_type: Some(4), ..base_entry.clone() },
+            mesh_bytes,
+            TargetMediaKind::Mesh
+        ));
+        assert!(!entry_compatible_for_id(
+            &Entry { kind: "rbxmx", asset_type: Some(10), ..base_entry },
+            model_bytes,
+            TargetMediaKind::Mesh
+        ));
+    }
+
+    #[test]
+    fn url_matches_any_location_matches_signed_cdn_hash_safely() {
+        let locs = vec![
+            "https://fts.rbxcdn.com/v2/sc6/46e6a02493d027a62cc5e9b8b387fe34?encoding=gzip&__token__=aaa"
+                .to_string(),
+        ];
+        assert!(url_matches_any_location(
+            "https://fts.rbxcdn.com/v2/sc6/46e6a02493d027a62cc5e9b8b387fe34?encoding=gzip&__token__=bbb",
+            &locs
+        ));
+        assert!(!url_matches_any_location(
+            "https://fts.rbxcdn.com/v2/sc5/21e8d2f09806ea6c6a193061578f5bc9?encoding=gzip&__token__=bbb",
+            &locs
+        ));
+        assert!(!url_matches_any_location(
+            "https://contentdelivery.roblox.com/v1/content?hash=abc123def456",
+            &locs
+        ));
+    }
 }

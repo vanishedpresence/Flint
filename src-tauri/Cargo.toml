@@ -38,7 +38,7 @@ tauri = { version = "2", features = ["tray-icon"] }
 texpresso = "2"
 texture2ddecoder = "0.1.2"
 tokio = { version = "1.40", features = ["full"] }
-tokio-rustls = "0.26"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
