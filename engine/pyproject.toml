@@ -1,0 +1,249 @@
+[build-system]
+requires = ['uv_build>=0.14.0,<0.15.0']
+build-backend = 'uv_build'
+
+[project]
+name = 'fleasion'
+version = "2.5.1"
+description = 'Roblox asset interceptor and replacer with PySide6 GUI'
+readme = 'README.md'
+requires-python = '>=3.15'
+dependencies = [
+    'browser-cookie3>=0.20.1; sys_platform == "darwin" or sys_platform == "linux"',
+    'winrt-windows-ui-notifications>=4!10.0.28000.2957; sys_platform == "win32"',
+    'winrt-windows-data-xml-dom>=4!10.0.28000.2957; sys_platform == "win32"',
+    'pywin32>=312; sys_platform == "win32"',
+    # cryptography 49+ ships no x86_64 macOS wheels, and the universal build needs one
+    'cryptography>=48.0.1,<49; sys_platform == "darwin"',
+    'cryptography>=50.0.2; sys_platform != "darwin"',
+    'pyside6>=6.12.0',
+    'numpy>=2.5.5',
+    'python-dateutil>=4.0.0',
+    'platformdirs>=4.14.8',
+    'sounddevice>=0.5.6',
+    'soundfile>=0.14.0',
+    'certifi>=2026.11.20',
+    'requests>=2.34.2',
+    'defusedxml>=0.7.1',
+    'colorama>=0.4.6',
+    'packaging>=26.3',
+    'pyopengl>=3.1.10',
+    'pillow>=13.0.0',
+    'orjson>=3.13.0',
+    'h2>=4.4.1,<5',
+    'tomlkit>=0.15.2',
+    'libfleasion',
+    "pydantic>=2.14.4",
+]
+
+[project.urls]
+Repository = 'https://github.com/fleasion/Fleasion'
+Issues = 'https://github.com/fleasion/Fleasion/issues'
+Releases = 'https://github.com/fleasion/Fleasion/releases'
+
+[project.scripts]
+fleasion = 'fleasion.__main__:main'
+app = 'fleasion.__main__:main'
+build = 'fleasion.scripts.build:main'
+rust = 'fleasion.scripts.rust:main'
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[tool.uv.workspace]
+members = ['libfleasion']
+
+[tool.uv.sources]
+# The cp315 wheel needs python3t.dll, which the packaged engine does not have
+cryptography = [{ url = "https://files.pythonhosted.org/packages/f6/b6/a1faf3a27ae9405fb34b1713cc73b2d8a26b04d5c561578fa2e6ef3e5bb9/cryptography-50.0.2-cp39-abi3-win_amd64.whl", marker = "sys_platform == 'win32' and platform_machine == 'AMD64'" }]
+libfleasion = { workspace = true }
+
+[tool.uv]
+# browser-cookie3 requires lz4, which ships no Python 3.15 wheels. The marker
+# never matches, so lz4 is never installed; roblox_auth gives browser-cookie3 a
+# libfleasion-backed lz4.block in its place
+override-dependencies = ['lz4; sys_platform == "never"']
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.15"
+include = ["src", "tests", "conftest.py", "libfleasion/python"]
+# legacy/ holds retired Python tools kept for reference, never checked
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", ".venv", "build", "dist", ".agents", "libfleasion/target", "legacy"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+extend-exclude = [".agents", "tests", "legacy"]
+force-exclude = true
+
+[tool.ruff.lint]
+preview = true
+select = ["ALL"]
+ignore = [
+    # Handled by Ruff format
+    "line-too-long",
+    "blank-line-with-whitespace",
+    "too-many-blank-lines",
+    "missing-trailing-comma",
+    "bad-quotes-inline-string",
+    "extraneous-parentheses",
+
+    # Documentation and type annotations
+    "D",  # Not needed here
+    "DOC",
+    "any-type",
+    "missing-return-annotation-for-special-method",
+    "missing-return-annotation-for-public-function",
+    "missing-return-annotation-for-private-function",
+
+    # Imports and package structure
+    "implicit-namespace-package",  # Package lookup can make this annoying
+    "useless-import-alias",  # Pyright requires some `as` imports
+    # "typing-only-first-party-import",  # False positives with Pydantic
+    # "typing-only-third-party-import",  # False positives with Pydantic
+    # "typing-only-standard-library-import",  # False positives with Pydantic
+
+    # Function and class design
+    "unused-self",  # Can easily break code
+    "boolean-annotated-positional-parameter",
+    "boolean-positional-parameter-default",
+    "too-many-parameters",
+    "too-many-public-methods",
+
+    # Complexity and control flow
+    "complex-structure",
+    "too-many-branches",
+    "too-many-locals",
+    "too-many-statements",
+    "magic-value-comparison",  # I hate this rule
+    "implicit-return-value",
+
+    # Exceptions
+    "suppressible-exception",
+    "raise-exception-with-message",  # Over-eager rule
+    "raise-within-try",  # Unrealistic rule
+    # "raw-string-in-exception",  # Fine for libs like discord.py
+
+    # Async code
+    "unused-async",  # Can easily break code
+    "async-function-with-timeout",
+
+    # Logging and console output
+    "print",
+    "logging-f-string",  # I hate this rule
+
+    # Subprocess security
+    "suspicious-subprocess-import",
+    "subprocess-popen-with-shell-equals-true",
+    "subprocess-without-shell-equals-true",
+
+    # Source and repository hygiene
+    "ERA",  # Keep commented-out code
+    "missing-todo-link",
+    "line-contains-todo",
+    "missing-copyright-notice",
+    "executable-file-without-shebang",
+    "ambiguous-unicode-character-string",
+    "unsorted-dunder-all",  # Public export order is a tested compatibility contract
+    "unsorted-dunder-slots",  # Slot order is a tested compatibility contract
+
+    # Data models and library-specific rules
+    "function-call-in-dataclass-field-default",
+    "pandas-use-of-dot-values",  # Not a pandas codebase
+]
+unfixable = [
+    "ERA",  # Don't delete commented-out code
+    "line-too-long",  # Ruff format handles line length
+]
+
+[tool.ruff.lint.per-file-ignores]
+# The macOS helper daemon can run from source under an older system Python
+# through launchd, so it keeps importlib instead of lazy imports
+'src/fleasion/macos_proxy_helper_daemon.py' = ['banned-api']
+# The stubs stand in for the compiled module, so editors only find docs here
+'libfleasion/python/libfleasion/*.pyi' = ['docstring-in-stub']
+# Pydantic copies a mutable field default for every instance, so the models
+# can declare list and dict defaults directly
+'src/fleasion/config/settings.py' = ['mutable-class-default']
+
+[tool.ruff.format]
+quote-style = "single"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = true
+combine-as-imports = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+# Python 3.15 lazy imports defer loading with full typing and PyInstaller visibility
+"importlib.import_module".msg = "Use a module-level `lazy import` unless the module name is built at runtime"
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true
+
+[tool.ruff.lint.flake8-pytest-style]
+fixture-parentheses = false
+mark-parentheses = false
+parametrize-names-type = "csv"
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = "single"
+
+[tool.pytest.ini_options]
+markers = [
+    "threaded_asyncio: requires working cross-thread event-loop socket wakeups",
+]
+
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = [
+    # Qt compatibility hooks and generated UI APIs.
+    "defaultFramebufferObject",
+    "doneCurrent",
+    "fileDropped",
+    "initializeGL",
+    "isExposed",
+    "makeCurrent",
+    "paintGL",
+    "resizeGL",
+    "retranslateUi",
+    "setFormat",
+    "setupUi",
+
+    # Third-party API spellings mirrored by local typing stubs.
+    "gl*",
+    "vtk*",
+    "AddLight",
+    "Azimuth",
+    "Close",
+    "CreateKey",
+    "CreateKeyEx",
+    "DeleteValue",
+    "EnumKey",
+    "GetElement",
+    "Identity",
+    "Invert",
+    "Multiply4x4",
+    "OpenKey",
+    "QueryValueEx",
+    "RemoveAllLights",
+    "SetClippingRange",
+    "SetElement",
+    "SetFocalPoint",
+    "SetIntensity",
+    "SetLightTypeToHeadlight",
+    "SetLightTypeToSceneLight",
+    "SetPosition",
+    "SetUserMatrix",
+    "SetValueEx",
+]

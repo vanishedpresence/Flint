@@ -1,0 +1,911 @@
+"""PreJsons browser dialog - shows game configs as interactive cards with thumbnails."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from http.client import HTTPException
+from itertools import starmap
+from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
+
+from PIL import Image, ImageDraw
+from PySide6.QtCore import QObject, QPoint, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import (
+    QCloseEvent,
+    QFont,
+    QImage,
+    QMouseEvent,
+    QPalette,
+    QPixmap,
+    QResizeEvent,
+)
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from fleasion.localization import tr
+from fleasion.prejsons import roblox
+from fleasion.prejsons.catalog import Catalog, CatalogGame, load_catalog
+from fleasion.prejsons.custom_dumps import CustomGame, GameEntry, delete_copies, load_custom_dumps
+from fleasion.prejsons.scrapes import forget_old_scrapes, load_scrape
+from fleasion.utils import log_buffer
+from fleasion.utils.net.http import http_get
+from fleasion.widgets.card import Card
+from fleasion.widgets.spacing import GAP, PANEL_MARGINS, PANEL_PADDING
+from fleasion.widgets.text import style_text
+
+from .add_dump_dialog import AddDumpDialog
+lazy from . import json_viewer
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
+    from fleasion.config.settings import Settings
+    from fleasion.utils.formats.json_types import JsonValue
+
+
+type ImportValue = int | str
+
+
+def _append_replace_ids(parent: object, ids: list[ImportValue]) -> None:
+    entry = getattr(parent, 'replace_entry', None)
+    if isinstance(entry, QLineEdit):
+        cur = entry.text()
+        entry.setText((cur + ', ' if cur.strip() else '') + ', '.join(str(x) for x in ids))
+
+
+def _set_replacement_value(parent: object, value: ImportValue) -> None:
+    entry = getattr(parent, 'replacement_entry', None)
+    if isinstance(entry, QLineEdit):
+        entry.setText(str(value))
+
+
+def _preserve_dialog(value: QObject | None) -> QDialog | None:
+    return value if isinstance(value, QDialog) else None
+
+
+_LANCZOS = Image.Resampling.LANCZOS
+
+_DEFAULT_THUMB_URL = (
+    'https://static.wikia.nocookie.net/roblox/images/5/54/Default_Thumbnail_1_updated.png'
+    '/revision/latest/scale-to-width-down/1000?cb=20250523160858'
+)
+_default_thumb_bytes_cache: list[bytes] = []  # single-element list so it's mutable
+
+# Module-level caches (persist across dialog instances)
+
+# place_id -> universe_id
+_universe_ids: dict[int, int] = {}
+# place_id -> name and dates
+_details_cache: dict[int, roblox.GameDetails] = {}
+# place_id -> raw PNG bytes (QPixmap reconstructed in main thread from these)
+_thumb_bytes_cache: dict[int, bytes] = {}
+
+
+# HTTP helper
+
+
+def _http_get(url: str, timeout: int = 12) -> bytes:
+    return http_get(url, timeout=timeout)
+
+
+# PIL-based rounded thumbnail helper
+
+
+def make_rounded_pixmap(pix: QPixmap, w: int, h: int, radius: int = 6) -> QPixmap:
+    """Scale-crop pixmap to (w x h) with rounded corners via PIL."""
+    qimg = pix.toImage().convertToFormat(QImage.Format.Format_RGBA8888)
+    ptr = qimg.bits()
+    img = Image.frombytes('RGBA', (qimg.width(), qimg.height()), bytes(ptr))
+
+    src_w, src_h = img.size
+    if src_w == 0 or src_h == 0:
+        return pix
+
+    ratio = w / h
+    src_ratio = src_w / src_h
+    if src_ratio > ratio:
+        new_w = int(src_h * ratio)
+        left = (src_w - new_w) // 2
+        img = img.crop((left, 0, left + new_w, src_h))
+    else:
+        new_h = int(src_w / ratio)
+        top = (src_h - new_h) // 2
+        img = img.crop((0, top, src_w, top + new_h))
+
+    scale = 2
+    img = img.resize((w * scale, h * scale), _LANCZOS)
+    mask = Image.new('L', img.size, 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle((0, 0, img.width, img.height), radius=radius * scale, fill=255)
+    img.putalpha(mask)
+    img = img.resize((w, h), _LANCZOS)
+
+    out = QImage(img.tobytes('raw', 'RGBA'), img.width, img.height, QImage.Format.Format_RGBA8888)
+    return QPixmap.fromImage(out)
+
+
+def _process_thumb_image(
+    img: Image.Image, w: int, h: int, radius: int
+) -> tuple[bytes, int, int] | None:
+    src_w, src_h = img.size
+    if src_w == 0 or src_h == 0:
+        return None
+    ratio = w / h
+    src_ratio = src_w / src_h
+    if src_ratio > ratio:
+        new_w = int(src_h * ratio)
+        left = (src_w - new_w) // 2
+        img = img.crop((left, 0, left + new_w, src_h))
+    else:
+        new_h = int(src_w / ratio)
+        top = (src_h - new_h) // 2
+        img = img.crop((0, top, src_w, top + new_h))
+    scale = 2
+    img = img.resize((w * scale, h * scale), _LANCZOS)
+    mask = Image.new('L', img.size, 0)
+    draw = ImageDraw.Draw(mask)
+    draw.rounded_rectangle((0, 0, img.width, img.height), radius=radius * scale, fill=255)
+    img.putalpha(mask)
+    img = img.resize((w, h), _LANCZOS)
+    return img.tobytes('raw', 'RGBA'), w, h
+
+
+def preprocess_thumb_bytes(
+    raw: bytes, w: int, h: int, radius: int = 6
+) -> tuple[bytes, int, int] | None:
+    """Crop, resize, and round-corner raw image bytes using PIL only.
+
+    Safe to call from a background thread — no Qt objects involved.
+    Returns (rgba_bytes, w, h) ready to hand to QImage on the main thread.
+    """
+    try:
+        img = Image.open(io.BytesIO(raw)).convert('RGBA')
+        return _process_thumb_image(img, w, h, radius)
+    except OSError, TypeError, ValueError, Image.DecompressionBombError:
+        return None
+
+
+def _catalog_entry(game: CatalogGame) -> GameEntry:
+    return {
+        'name': game.name,
+        'created': '',
+        'updated': '',
+        'credit': ', '.join(maintainer.name for maintainer in game.maintainers),
+        'placeId': game.place_id,
+        'github': game.originals,
+        'replacement': game.replacements or '',
+    }
+
+
+# Worker threads
+
+_REQUESTS_AT_ONCE = 8
+
+
+class _CatalogWorker(QThread):
+    """Loads the catalogue and deletes saved scrapes it no longer links to."""
+
+    done = Signal(object)
+    failed = Signal(str)
+
+    def run(self) -> None:
+        try:
+            catalog = load_catalog()
+        except (OSError, ValueError, HTTPException) as e:
+            self.failed.emit(str(e))
+            return
+        self.done.emit(catalog)
+        forget_old_scrapes(catalog)
+
+
+def _find_universe_id(place_id: int) -> int | None:
+    """Return a place's universe ID, asking Roblox only if the catalogue didn't have it."""
+    if place_id not in _universe_ids:
+        try:
+            universe_id = roblox.fetch_universe_id(place_id)
+        except OSError, ValueError, HTTPException:
+            return None
+        if universe_id is None:
+            return None
+        _universe_ids[place_id] = universe_id
+    return _universe_ids[place_id]
+
+
+class _DetailsWorker(QThread):
+    """Fetches the real names and dates of several games."""
+
+    # Place IDs don't fit in Qt's 32-bit int
+    details_ready = Signal(object, object)  # place ID, GameDetails
+
+    def __init__(self, place_ids: Iterable[int]) -> None:
+        super().__init__()
+        self._place_ids = tuple(place_ids)
+
+    def run(self) -> None:
+        with ThreadPoolExecutor(max_workers=_REQUESTS_AT_ONCE) as pool:
+            universe_ids = dict(
+                zip(self._place_ids, pool.map(_find_universe_id, self._place_ids), strict=True)
+            )
+
+        try:
+            found = roblox.fetch_details({uid for uid in universe_ids.values() if uid is not None})
+        except OSError, ValueError, HTTPException:
+            return
+
+        for place_id, universe_id in universe_ids.items():
+            details = found.get(universe_id) if universe_id is not None else None
+            if details is not None:
+                _details_cache[place_id] = details
+                self.details_ready.emit(place_id, details)
+
+
+def _get_default_thumb_bytes() -> bytes | None:
+    """Return cached bytes for the default thumbnail, fetching once on first call."""
+    if _default_thumb_bytes_cache:
+        return _default_thumb_bytes_cache[0]
+    try:
+        data = _http_get(_DEFAULT_THUMB_URL, timeout=10)
+    except OSError, RuntimeError, ValueError:
+        return None
+    _default_thumb_bytes_cache.append(data)
+    return data
+
+
+# Pre-fetch the default thumbnail in the background as soon as the module loads
+threading.Thread(target=_get_default_thumb_bytes, daemon=True).start()
+
+
+class _ThumbWorker(QThread):
+    """Fetch the thumbnail bytes of several games without creating GUI resources off-thread."""
+
+    thumb_ready = Signal(object, bytes)  # place ID, image
+
+    def __init__(self, place_ids: Iterable[int]) -> None:
+        super().__init__()
+        self._place_ids = tuple(place_ids)
+
+    def run(self) -> None:
+        try:
+            urls = roblox.fetch_icon_urls(self._place_ids)
+        except OSError, ValueError, HTTPException:
+            urls = {}
+
+        with ThreadPoolExecutor(max_workers=_REQUESTS_AT_ONCE) as pool:
+            downloads = {
+                pool.submit(self._thumb_bytes, place_id, urls.get(place_id)): place_id
+                for place_id in self._place_ids
+            }
+            for download in as_completed(downloads):
+                if img_bytes := download.result():
+                    self.thumb_ready.emit(downloads[download], img_bytes)
+
+    def _thumb_bytes(self, place_id: int, url: str | None) -> bytes | None:
+        if self.isInterruptionRequested():
+            return None
+        if url is not None:
+            with contextlib.suppress(OSError, ValueError, HTTPException):
+                img_bytes = _http_get(url, timeout=10)
+                _thumb_bytes_cache[place_id] = img_bytes
+                return img_bytes
+        return _get_default_thumb_bytes()
+
+
+class _ScrapeWorker(QThread):
+    """Loads a scrape from a URL."""
+
+    done = Signal(object, str)
+    failed = Signal(str)
+
+    def __init__(self, url: str, title: str) -> None:
+        super().__init__()
+        self._url = url
+        self._title = title
+
+    def run(self) -> None:
+        try:
+            self.done.emit(load_scrape(self._url), self._title)
+        except (OSError, ValueError, HTTPException) as e:
+            self.failed.emit(str(e))
+
+
+# Card constants
+
+CARD_WIDTH = 210
+CARD_HEIGHT = 272
+THUMB_WIDTH = 196
+THUMB_HEIGHT = 128
+
+
+# Game Card Widget
+
+
+class GameCard(Card):
+    """A single game card: thumbnail + name + dates + action buttons."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(CARD_WIDTH)
+        self.setFixedHeight(CARD_HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._game_name = ''
+        self.place_id: int | None = None
+        self._dump_file: Path | None = None
+        self._on_delete: Callable[[GameCard], object] | None = None
+        self._setup_ui()
+
+    @property
+    def game_name(self) -> str:
+        return self._game_name
+
+    @property
+    def dump_file(self) -> Path | None:
+        return self._dump_file
+
+    def _setup_ui(self) -> None:
+        layout = QVBoxLayout()
+        layout.setContentsMargins(7, 7, 7, 7)
+        layout.setSpacing(4)
+
+        self.thumb_label = QLabel()
+        self.thumb_label.setFixedHeight(THUMB_HEIGHT)
+        self.thumb_label.setMinimumWidth(THUMB_WIDTH)
+        self.thumb_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumb_label.setScaledContents(True)
+        self.thumb_label.setStyleSheet(
+            'background: palette(alternate-base); border-radius: 4px; color: palette(placeholder-text); font-size: 8pt;'
+        )
+        layout.addWidget(self.thumb_label)
+        # Apply the default thumbnail immediately if already cached
+        default_bytes = _default_thumb_bytes_cache[0] if _default_thumb_bytes_cache else None
+        if default_bytes:
+            pix = QPixmap()
+            if pix.loadFromData(default_bytes):
+                try:
+                    pix = make_rounded_pixmap(pix, THUMB_WIDTH, THUMB_HEIGHT, radius=6)
+                except OSError, RuntimeError, TypeError, ValueError:
+                    pass
+                self.thumb_label.setPixmap(pix)
+                self.thumb_label.setStyleSheet('background: transparent;')
+
+        self.name_label = QLabel(tr('ui.gui.prejsons_dialog.unknown'))
+        self.name_label.setWordWrap(True)
+        self.name_label.setMaximumHeight(38)
+        f = QFont()
+        f.setBold(True)
+        self.name_label.setFont(f)
+        layout.addWidget(self.name_label)
+
+        self.created_label = QLabel('')
+        style_text(self.created_label, tone='muted', point_size=7)
+        layout.addWidget(self.created_label)
+
+        self.updated_label = QLabel('')
+        style_text(self.updated_label, tone='muted', point_size=7)
+        layout.addWidget(self.updated_label)
+
+        self.credit_label = QLabel('')
+        style_text(self.credit_label, tone='muted', point_size=7)
+        layout.addWidget(self.credit_label)
+
+        layout.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(4)
+
+        self.assets_btn = QPushButton(tr('ui.gui.prejsons_dialog.assets'))
+        self.assets_btn.setVisible(False)
+        btn_row.addWidget(self.assets_btn)
+
+        self.replacements_btn = QPushButton(tr('ui.gui.prejsons_dialog.replacements'))
+        self.replacements_btn.setVisible(False)
+        btn_row.addWidget(self.replacements_btn)
+
+        layout.addLayout(btn_row)
+        self.setLayout(layout)
+
+    def set_data(self, name: str, created: str = '', updated: str = '', credit: str = '') -> None:
+        self._game_name = name
+        self.name_label.setText(name)
+        if created:
+            self.created_label.setText(
+                tr('ui.gui.prejsons_dialog.created_value', value0=created[:10])
+            )
+        if updated:
+            self.updated_label.setText(
+                tr('ui.gui.prejsons_dialog.updated_value', value0=updated[:10])
+            )
+        if credit:
+            self.credit_label.setText(tr('ui.gui.prejsons_dialog.credit_value', value0=credit))
+
+    def set_thumbnail_bytes(self, data: bytes) -> None:
+        """Create the thumbnail pixmap on this card's GUI thread."""
+        pix = QPixmap()
+        if pix.loadFromData(data):
+            self.set_thumbnail(pix)
+
+    def set_thumbnail(self, pix: QPixmap) -> None:
+        if not pix or pix.isNull():
+            return
+        try:
+            baked = make_rounded_pixmap(pix, THUMB_WIDTH, THUMB_HEIGHT, radius=6)
+        except OSError, RuntimeError, TypeError, ValueError:
+            baked = pix
+        self.thumb_label.setPixmap(baked)
+        self.thumb_label.setText('')
+        self.thumb_label.setStyleSheet('background: transparent;')
+
+    def enable_delete_menu(self, dump_file: Path, on_delete: Callable[[GameCard], object]) -> None:
+        """Wire up right-click → Delete for custom dump cards."""
+        self._dump_file = dump_file
+        self._on_delete = on_delete
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._show_context_menu)
+
+    def _show_context_menu(self, pos: QPoint) -> None:
+        menu = QMenu(self)
+        delete_action = menu.addAction(tr('ui.gui.prejsons_dialog.delete'))
+        action = menu.exec(self.mapToGlobal(pos))
+        if action == delete_action and self._on_delete:
+            self._on_delete(self)
+
+
+# Add Card Widget  (the "+" button at the end of the grid)
+
+
+class AddCard(Card):
+    """Clickable '+' card that opens the import dialog."""
+
+    clicked = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setMinimumWidth(CARD_WIDTH)
+        self.setFixedHeight(CARD_HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        layout = QVBoxLayout()
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        plus = QLabel(tr('ui.gui.prejsons_dialog.text'))
+        plus.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        style_text(plus, tone='muted', point_size=36)
+        layout.addWidget(plus)
+
+        sub = QLabel(tr('ui.gui.prejsons_dialog.add_custom_dump'))
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        style_text(sub, tone='muted', point_size=9)
+        layout.addWidget(sub)
+
+        self.setLayout(layout)
+
+    @override
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+# PreJsons Dialog
+
+
+class PreJsonsDialog(QDialog):
+    """Browse available PreJsons as interactive game cards with live thumbnails."""
+
+    def __init__(self, parent: QWidget | None = None, settings: Settings | None = None) -> None:
+        super().__init__(parent)
+        self._settings = settings
+        self.setWindowTitle(tr('ui.gui.prejsons_dialog.scraped_games'))
+        self.resize(760, 580)
+        self.setMinimumSize(640, 480)
+        self.setWindowFlags(
+            Qt.WindowType.Window
+            | Qt.WindowType.WindowMinimizeButtonHint
+            | Qt.WindowType.WindowMaximizeButtonHint
+            | Qt.WindowType.WindowCloseButtonHint
+        )
+
+        self._cards: list[GameCard] = []
+        self._workers: list[QThread] = []
+        self._viewers: list[QDialog] = []
+        self._thumb_workers = 0
+
+        self._search_timer = QTimer(self)
+        self._search_timer.setSingleShot(True)
+        self._search_timer.timeout.connect(self._apply_filter)
+
+        self._resize_timer = QTimer(self)
+        self._resize_timer.setSingleShot(True)
+        self._resize_timer.timeout.connect(self._on_resize_settled)
+        self._last_cols = 0
+
+        self._setup_ui()
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self._shutdown_workers)
+        self._start_load()
+
+    def _setup_ui(self) -> None:
+        root = QVBoxLayout()
+        root.setContentsMargins(*PANEL_MARGINS)
+        root.setSpacing(GAP)
+
+        bar = QHBoxLayout()
+        bar.addWidget(QLabel(tr('ui.gui.prejsons_dialog.search')))
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText(tr('ui.gui.prejsons_dialog.filter_by_game_name'))
+        self.search_edit.textChanged.connect(lambda: self._search_timer.start(80))
+        bar.addWidget(self.search_edit)
+        self.refresh_btn = QPushButton(tr('ui.gui.prejsons_dialog.refresh'))
+        self.refresh_btn.clicked.connect(self._do_refresh)
+        bar.addWidget(self.refresh_btn)
+        root.addLayout(bar)
+
+        self.status_label = QLabel(tr('ui.gui.prejsons_dialog.loading'))
+        style_text(self.status_label, tone='muted', point_size=8)
+        self.status_label.setContentsMargins(2, 0, 0, 0)
+        root.addWidget(self.status_label)
+
+        scroll_area = QScrollArea()
+        self.scroll_area = scroll_area
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.container = QWidget()
+        self.container.setAutoFillBackground(True)
+        self.container.setBackgroundRole(QPalette.ColorRole.Base)
+        self.grid = QGridLayout()
+        self.grid.setSpacing(PANEL_PADDING)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.container.setLayout(self.grid)
+        scroll_area.setWidget(self.container)
+        root.addWidget(scroll_area)
+
+        # Create the permanent add card
+        self._add_card = AddCard(self.container)
+        self._add_card.clicked.connect(self._open_add_dump_dialog)
+
+        self.setLayout(root)
+
+    # Load
+
+    def _track_worker(self, worker: QThread) -> None:
+        """Retain only active QThreads and delete wrappers on the GUI thread."""
+        self._workers.append(worker)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(self._on_worker_finished)
+
+    def _on_worker_finished(self) -> None:
+        worker = self.sender()
+        if isinstance(worker, QThread) and worker in self._workers:
+            self._workers.remove(worker)
+
+    def _start_load(self) -> None:
+        self.refresh_btn.setEnabled(False)
+
+        # Every saved dump is loaded with the list, so one added now would show twice
+        self._add_card.setEnabled(False)
+        self.status_label.setText(tr('ui.gui.prejsons_dialog.fetching_game_list'))
+        worker = _CatalogWorker()
+        worker.done.connect(self._on_catalog_done)
+        worker.failed.connect(self._on_catalog_failed)
+        self._track_worker(worker)
+        worker.start()
+
+    def _on_catalog_done(self, catalog: Catalog) -> None:
+        for game in catalog.games:
+            if game.place_id is not None and game.universe_id is not None:
+                _universe_ids[game.place_id] = game.universe_id
+
+        self.refresh_btn.setEnabled(True)
+        self._add_card.setEnabled(True)
+        self._add_cards((_catalog_entry(game), None) for game in catalog.games)
+        self._add_cards(load_custom_dumps())
+        self._place_all()
+        self._update_thumbnail_status()
+
+    def _on_catalog_failed(self, err: str) -> None:
+        self.status_label.setText(tr('ui.gui.prejsons_dialog.failed_to_load_value', value0=err))
+        self.refresh_btn.setEnabled(True)
+        self._add_card.setEnabled(True)
+        # Still show custom dumps and the add card without the catalogue
+        self._add_cards(load_custom_dumps())
+        self._place_all()
+
+    # Card population
+
+    def _add_cards(self, games: Iterable[tuple[GameEntry, Path | None]]) -> None:
+        """Create a card per game, with its dump file if it's a custom one."""
+        cards = list(starmap(self._make_card, games))
+        self._cards.extend(cards)
+        self._load_details(cards)
+
+    def _make_card(self, g: GameEntry, dump_file: Path | None = None) -> GameCard:
+        """Build a GameCard from a normalised game dict."""
+        card = GameCard(self.container)
+        card.set_data(g['name'], g['created'], g['updated'], g['credit'])
+        card.place_id = g['placeId']
+
+        gh_url = g['github'].strip()
+        rep_url = g['replacement'].strip()
+
+        if gh_url:
+            card.assets_btn.setVisible(True)
+
+            def open_assets(_checked: bool = False, url: str = gh_url) -> None:
+                self._fetch_and_open(url, f'{g["name"]} ({tr("ui.gui.prejsons_dialog.assets")})')
+
+            card.assets_btn.clicked.connect(open_assets)
+        if rep_url:
+            card.replacements_btn.setVisible(True)
+
+            def open_replacements(_checked: bool = False, url: str = rep_url) -> None:
+                title = f'{g["name"]} ({tr("ui.gui.prejsons_dialog.replacements")})'
+                self._fetch_and_open(url, title)
+
+            card.replacements_btn.clicked.connect(open_replacements)
+
+        if dump_file is not None:
+            card.enable_delete_menu(dump_file, self._delete_custom_card)
+
+        return card
+
+    def _load_details(self, cards: list[GameCard]) -> None:
+        """Fill in names, dates and thumbnails, fetching only what isn't cached."""
+        place_ids = {card.place_id for card in cards if card.place_id}
+
+        for place_id in place_ids & _details_cache.keys():
+            self._on_details_ready(place_id, _details_cache[place_id])
+        for place_id in place_ids & _thumb_bytes_cache.keys():
+            self._on_thumb_ready(place_id, _thumb_bytes_cache[place_id])
+
+        if missing := place_ids - _details_cache.keys():
+            details_worker = _DetailsWorker(missing)
+            details_worker.details_ready.connect(self._on_details_ready)
+            self._track_worker(details_worker)
+            details_worker.start()
+
+        if missing := place_ids - _thumb_bytes_cache.keys():
+            thumb_worker = _ThumbWorker(missing)
+            thumb_worker.thumb_ready.connect(self._on_thumb_ready)
+            thumb_worker.finished.connect(self._on_thumb_worker_finished)
+            self._thumb_workers += 1
+            self._track_worker(thumb_worker)
+            thumb_worker.start()
+
+    def _on_details_ready(self, place_id: int, details: roblox.GameDetails) -> None:
+        for card in self._cards:
+            if card.place_id == place_id:
+                card.set_data(*details)
+
+    def _on_thumb_ready(self, place_id: int, data: bytes) -> None:
+        for card in self._cards:
+            if card.place_id == place_id:
+                card.set_thumbnail_bytes(data)
+
+    def _on_thumb_worker_finished(self) -> None:
+        self._thumb_workers -= 1
+        # A refresh removes the cards until the new list arrives
+        if self._cards:
+            self._update_thumbnail_status()
+
+    def _update_thumbnail_status(self) -> None:
+        count = len(self._cards)
+        if self._thumb_workers:
+            text = tr(
+                'prejsons.games_fetching_thumbnails.one'
+                if count == 1
+                else 'prejsons.games_fetching_thumbnails.other',
+                count=count,
+            )
+        else:
+            text = tr(
+                'prejsons.games_count.one' if count == 1 else 'prejsons.games_count.other',
+                count=count,
+            )
+        self.status_label.setText(text)
+
+    # Grid layout helpers
+
+    def _get_cols(self) -> int:
+        vp = self.scroll_area.viewport()
+        available = vp.width() if vp else (self.width() - 30)
+        margins = self.grid.contentsMargins()
+        available -= margins.left() + margins.right()
+        card_width = max(
+            CARD_WIDTH,
+            max((card.minimumSizeHint().width() for card in self._cards), default=0),
+        )
+        return max(1, (available + self.grid.spacing()) // (card_width + self.grid.spacing()))
+
+    def _place_all(self) -> None:
+        """Layout all cards, respecting the current search filter."""
+        text = self.search_edit.text().strip().lower()
+        visible: list[GameCard] = []
+        for card in self._cards:
+            show = not text or text in card.game_name.lower()
+            card.setVisible(show)
+            if show:
+                visible.append(card)
+        self._place_cards(visible)
+
+    def _place_cards(self, visible: list[GameCard]) -> None:
+        """Remove all widgets from grid, re-add visible data cards, then add card."""
+        for card in self._cards:
+            self.grid.removeWidget(card)
+        self.grid.removeWidget(self._add_card)
+
+        cols = self._get_cols()
+        self._last_cols = cols
+
+        for c in range(max(self.grid.columnCount(), cols) + 1):
+            self.grid.setColumnStretch(c, 0)
+        for c in range(cols):
+            self.grid.setColumnStretch(c, 1)
+
+        for i, card in enumerate(visible):
+            self.grid.addWidget(card, i // cols, i % cols)
+
+        n = len(visible)
+        self.grid.addWidget(self._add_card, n // cols, n % cols)
+
+    # Search / filter
+
+    def _apply_filter(self) -> None:
+        self._place_all()
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._resize_timer.start(60)
+
+    def _on_resize_settled(self) -> None:
+        cols = self._get_cols()
+        if cols == self._last_cols:
+            return
+        visible = [c for c in self._cards if c.isVisible()]
+        self._place_cards(visible)
+
+    # Refresh
+
+    def _do_refresh(self) -> None:
+        self.search_edit.clear()
+        self.grid.removeWidget(self._add_card)
+        for card in self._cards:
+            self.grid.removeWidget(card)
+            card.setParent(None)
+            card.deleteLater()
+        self._cards.clear()
+        self._start_load()
+
+    # Custom dump — add dialog
+
+    def _open_add_dump_dialog(self) -> None:
+        dialog = AddDumpDialog(self)
+        dialog.imported.connect(self._on_dump_imported)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _on_dump_imported(self, games: list[CustomGame]) -> None:
+        self._add_cards(games)
+        self._place_all()
+
+    # Custom dump — delete
+
+    def _delete_custom_card(self, card: GameCard) -> None:
+        dump_file = card.dump_file
+        if dump_file:
+            try:
+                dump_file.unlink(missing_ok=True)
+            except OSError as e:
+                log_buffer.log('PreJsons', f'Could not delete a custom dump: {e}')
+
+        if card in self._cards:
+            self._cards.remove(card)
+        if dump_file and not any(other.dump_file == dump_file for other in self._cards):
+            delete_copies(dump_file)
+        self.grid.removeWidget(card)
+        card.setParent(None)
+        card.deleteLater()
+        self._place_all()
+
+    # Open JSON in tree viewer
+
+    def _fetch_and_open(self, url: str, title: str) -> None:
+        if self._settings is None or self._settings.close_scraped_games_menu_on_open:
+            self.close()
+
+        # Local file path - read directly
+        p = Path(url)
+        if p.is_file():
+            try:
+                data = cast('JsonValue', json.loads(p.read_text(encoding='utf-8', errors='ignore')))
+                self._open_viewer(data, title)
+            except (OSError, json.JSONDecodeError, TypeError, ValueError) as e:
+                QMessageBox.warning(
+                    self,
+                    tr('ui.gui.prejsons_dialog.error'),
+                    tr('ui.gui.prejsons_dialog.failed_to_read_file_value', value0=e),
+                )
+            return
+
+        fetch_w = _ScrapeWorker(url, title)
+        fetch_w.done.connect(self._open_viewer)
+        fetch_w.failed.connect(self._on_json_fetch_failed)
+        self._track_worker(fetch_w)
+        fetch_w.start()
+
+    def _on_json_fetch_failed(self, err: str) -> None:
+        QMessageBox.warning(
+            self,
+            tr('ui.gui.prejsons_dialog.error'),
+            tr('ui.gui.prejsons_dialog.failed_to_load_json_value', value0=err),
+        )
+
+    def _open_viewer(self, data: JsonValue, title: str) -> None:
+        parent = self.parent()
+
+        def on_ids(ids: list[ImportValue]) -> None:
+            _append_replace_ids(parent, ids)
+
+        def on_repl(val: ImportValue) -> None:
+            _set_replacement_value(parent, val)
+
+        viewer = json_viewer.JsonTreeViewer(
+            None,
+            data,
+            title,
+            on_import_ids=on_ids,
+            on_import_replacement=on_repl,
+            settings=self._settings,
+        )
+        viewer.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        viewer.destroyed.connect(self._on_viewer_destroyed)
+        viewer.show()
+        self._viewers.append(viewer)
+
+    def _on_viewer_destroyed(self, *_: object) -> None:
+        """Remove a JSON viewer after it closes."""
+        viewer = _preserve_dialog(self.sender())
+        if viewer is not None and viewer in self._viewers:
+            self._viewers.remove(viewer)
+
+    def _shutdown_workers(self) -> None:
+        """Wait for active QThreads before application teardown drops their wrappers."""
+        self._search_timer.stop()
+        self._resize_timer.stop()
+        for worker in self._workers:
+            worker.requestInterruption()
+        for worker in self._workers[:]:
+            worker.wait()
+        self._workers.clear()
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Close any open JSON viewer windows with the dialog."""
+        for viewer in self._viewers[:]:
+            try:
+                viewer.close()
+            except RuntimeError:
+                pass
+        self._viewers.clear()
+        super().closeEvent(event)
