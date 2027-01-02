@@ -1,0 +1,8 @@
+{
+  "name": "RIVALS Studio",
+  "description": "Desktop Roblox RIVALS asset studio and background client engine for animated shader skyboxes, 64x64 color-shifted arena textures, custom audio, and 3D VFX particles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,68 @@
+name: Release
+
+# Push a tag such as v2.0.0, or run it by hand from the Actions tab and type one.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v2.0.0)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: astral-sh/setup-uv@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri
+            engine/libfleasion
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Build the engine
+        working-directory: engine
+        run: uv run build
+
+      - name: Check the engine starts
+        timeout-minutes: 5
+        run: |
+          $p = Start-Process engine/dist/flint-engine.exe -ArgumentList '--check' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA/Flint/engine/crash.log" -ErrorAction SilentlyContinue
+            throw 'flint-engine.exe cannot start'
+          }
+
+      - name: Build Flint.exe
+        run: npm run tauri:build
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item src-tauri/target/release/flint.exe Flint.exe
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG Flint.exe --clobber
+          } else {
+            gh release create $env:TAG Flint.exe --target $env:GITHUB_SHA --title "Flint $env:TAG" --generate-notes
+          }
+          exit $LASTEXITCODE
